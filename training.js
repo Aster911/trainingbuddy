@@ -37,23 +37,43 @@ const clockKey=KEY+'-rest-v5';
 let rest=null;
 try{const cached=!window.ASTER_PREVIEW&&JSON.parse(sessionStorage.getItem(clockKey));if(cached?.end>Date.now()&&cached.end-Date.now()<3600000)rest=cached}catch{}
 function timerFor(id){return rest?.id===id&&rest.end>Date.now()}
-function setTimer(id,sec) {
-  rest=sec?{id,end:Date.now()+sec*1000,seconds:sec}:null;
-  if(window.ASTER_PREVIEW)return;
-  try{if(rest)sessionStorage.setItem(clockKey,JSON.stringify(rest));else sessionStorage.removeItem(clockKey)}catch{}
+// Keep the screen awake while a rest countdown runs. Silent no-op where unsupported or refused.
+let lock=null,asking=false;
+const letGo=l=>{try{Promise.resolve(l.release()).catch(()=>{})}catch{}};
+async function holdScreen() {
+  if(window.ASTER_PREVIEW||lock||asking||!rest||document.hidden||!navigator.wakeLock)return;
+  asking=true;
+  try {
+    const l=await navigator.wakeLock.request('screen');
+    // The countdown may have been stopped while the request was pending.
+    if(rest&&!document.hidden){lock=l;l.addEventListener('release',()=>{if(lock===l)lock=null})}
+    else letGo(l);
+  } catch {} finally {asking=false}
+}
+function freeScreen(){const l=lock;lock=null;if(l)letGo(l)}
+// total keeps the progress ring's full length when a running countdown is extended.
+function setTimer(id,sec,total=sec) {
+  rest=sec?{id,end:Date.now()+sec*1000,seconds:total}:null;
+  if(!window.ASTER_PREVIEW){
+    try{if(rest)sessionStorage.setItem(clockKey,JSON.stringify(rest));else sessionStorage.removeItem(clockKey)}catch{}
+  }
+  if(rest)holdScreen();else freeScreen();
 }
 function updateTimer() {
   if(!rest)return;
-  const seconds=Math.max(0,Math.ceil((rest.end-Date.now())/1000));
+  const left=rest.end-Date.now(),seconds=Math.max(0,Math.ceil(left/1000));
   const clock=$('clock');
   if(clock){
     clock.textContent=pad(Math.floor(seconds/60))+':'+pad(seconds%60);
     clock.closest('.timer').style.setProperty('--rest',(seconds/rest.seconds*360)+'deg');
   }
   if(seconds===0) {
+    // Say how long ago it ended when the phone was locked or the app was in the background meanwhile.
+    const late=Math.floor(-left/1000);
+    const label=late>5&&late<3600?'休息已结束 '+(late>=60?Math.floor(late/60)+' 分 ':'')+late%60+' 秒':'休息结束';
     setTimer('',0);
-    if(clock){clock.parentElement.querySelector('small').textContent='休息结束';clock.textContent='00:00';clock.closest('.timer').classList?.add('ended')}
-    toast('休息结束');
+    if(clock){clock.parentElement.querySelector('small').textContent=label;clock.textContent='00:00';clock.closest('.timer').classList?.add('ended')}
+    toast(label);
   }
 }
 function timerBox(id) {
@@ -66,8 +86,12 @@ function startWork(id,mode='focus',i=null) {
   const [d,a]=id.split('_'),day=Number(a),items=exercises(d,day),s=state.sessions[id];
   const last=items.find(t=>t.i===s?.cursor&&t.complete<t.count);
   const it=items.find(t=>t.i===i)||last||items.find(t=>t.complete<t.count)||items[0];
-  ui={page:'work',date:d,day,i:it.i,mode};render(true);
+  ui={page:'work',date:d,day,i:it.i,mode,opened:today()};render(true);
 }
+// A session opened on its own date may run past midnight under that day's recovery check (until 04:00),
+// as long as the new day's check has not been filled in. Leaving the work page ends the exemption.
+const overnight=d=>ui.page==='work'&&ui.opened===d&&diff(today(),d)===1&&new Date().getHours()<4;
+const gateDay=d=>overnight(d)&&readiness(today())==='missing'?d:today();
 function writeSession(change) {
   const {date:d,day}=ui,id=keyOf(d,day),items=exercises(d,day);
   return write(x=>{
@@ -91,13 +115,16 @@ function swap(i) {
     if(plan){delete plan.targets[i];plan.targets[next]={name:exercise(day,next)[1],count:it.count,range:exercise(day,next)[3]}}
   })){ui.i=next;render(true)}
 }
-function changeSet(i,j,field,v) {
+// again: the in-memory note that this set was ticked just before its reps field was emptied for a correction.
+function changeSet(i,j,field,v,again=null) {
   return writeSession(s=>{
     pinRir(s,i);
     const r=s.sets[slot(i,j)]??={weight:'',reps:'',done:false};
     r[field]=v;
+    if(again)r.done=true;
     if(!done(r))r.done=false;
-    s.finished=false;
+    if(again?.finished)s.finished=true;
+    if(!doneOf(s))s.finished=false;
   });
 }
 function toggle(i,j) {
@@ -106,8 +133,8 @@ function toggle(i,j) {
   if(!was&&(!num(old?.reps,99999,true)||+old.reps<=0)){
     $('reps-'+j)?.focus();return toast('请先填写实际次数或秒数，使用正整数。');
   }
-  if(!writeSession(s=>{pinRir(s,i);s.sets[slot(i,j)].done=!was;s.finished=false}))return;
-  if(!was&&!paused(today())&&!paused(d)&&readiness(today())!=='missing')setTimer(id,exercise(day,i)[6]);
+  if(!writeSession(s=>{pinRir(s,i);s.sets[slot(i,j)].done=!was;if(!doneOf(s))s.finished=false}))return;
+  if(!was&&!paused(today())&&!paused(d)&&readiness(gateDay(d))!=='missing')setTimer(id,exercise(day,i)[6]);
   if(was&&rest?.id===id)setTimer(id,0);
   render(false);
 }
@@ -139,16 +166,17 @@ function work() {
   const {date:d,day,mode}=ui,id=keyOf(d,day),s=state.sessions[id],items=exercises(d,day);
   const it=items.find(a=>a.i===ui.i)||items[0],j=items.indexOf(it),e=it.e;
   ui.i=it.i;
-  const groups=doneOf(s),total=totalOf(items),hold=paused(d)||paused(today()),missing=readiness(today())==='missing';
+  const gate=gateDay(d);
+  const groups=doneOf(s),total=totalOf(items),hold=paused(d)||paused(today()),missing=readiness(gate)==='missing';
   const first=it.visible.find(k=>k<it.count&&!done(s?.sets[slot(it.i,k)]));
   const next=items.slice(j+1).concat(items.slice(0,j)).find(a=>a.complete<a.count);
   const idNext=next?.i;
-  const history=historyFor(e,d),prior=history[0]?.sets.at(-1),tip=recommend(it,d,history);
+  const history=historyFor(e,d),prior=(history.find(sameTarget(e))||history[0])?.sets.at(-1),tip=recommend(it,d,history);
   const listed=mode==='list',logOnly=hold||missing;
   const report=()=>{
     if(hold)return safety(paused(today())?today():d)+button('仅补记 · 查看恢复检查','check','wide secondary');
     if(missing)return button('仅补记 · 先完成恢复检查','check','secondary wide');
-    if(readiness(today())==='easy')return button(state.light[d]?'减量中 · 查看恢复检查':'建议减量或休息 · 查看检查','check','caution wide');
+    if(readiness(gate)==='easy')return button(state.light[d]?'减量中 · 查看恢复检查':'建议减量或休息 · 查看检查','check','caution wide');
     return '';
   };
   const counter=hold||missing?'':timerBox(id);

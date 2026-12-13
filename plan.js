@@ -1,4 +1,7 @@
 // V4 persisted slots. Append new variants only; changing an index reassigns old history.
+// Stored records are validated against this file on every load (readData in model.js). Renaming an English
+// exercise name, removing a variants pair, using more than 5 sets, or writing a range in another format
+// (it must match /^\d+(–\d+)?秒?(\/侧)?$/ with an en dash) makes existing records unreadable.
 const plans = [
   { name: "A · 臀腿 / 背 / 三头 / 核心", short: "A 臀腿背", day: "周一", items: [
     ["坐姿腿举", "Seated Leg Press", 3, "10–12", "最低合适档位", "腰臀贴垫，下降到骨盆仍稳定的范围，不要猛锁膝。", 120],

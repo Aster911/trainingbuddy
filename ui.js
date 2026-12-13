@@ -61,6 +61,17 @@ function activeToday(d) {
   return open.find(s=>s.day===state.day)||open[0];
 }
 const postureCount=d=>values(state.posture[d]||{}).filter(Boolean).length;
+// Days since the last export (or since the first logged session when never exported) once training newer than
+// that export exists and a week has passed; otherwise 0. The date lives outside the records, under EXPORTED.
+function backupDue() {
+  if(demo)return 0;
+  const dates=values(state.sessions).filter(s=>doneOf(s)>0).map(s=>s.date).sort();
+  if(!dates.length)return 0;
+  const saved=db.backup(EXPORTED),last=dateOK(saved)?saved:'';
+  if(last&&!dates.some(d=>d>=last))return 0;
+  const n=diff(today(),last||dates[0]);
+  return n>=7?n:0;
+}
 function home() {
   const d=today(),w=weekOn(d),p=schedule(d),inProgress=activeToday(d),a=inProgress?.day??p.day;
   const previous=sessions().find(s=>s.date<d&&diff(d,s.date)===1&&!s.finished&&isSet(s));
@@ -84,10 +95,11 @@ function home() {
     const type=hold?'check':p.kind==='swim'?'swim':p.kind==='cycle'?'cycle':'posture';
     lead=hero(`<div class="eyebrow">第 ${w} 周 <em></em> ${phase(w)[0]}</div><h2>${hold?'先照顾好身体':p.title}</h2><p>${hold?'今天优先休息，暂缓训练。':({swim:'轻松游泳 · 浅水区练习换气',cycle:'在「我的」中管理下一轮训练。',posture:'按身体感受选择活动，给自己恢复时间。'})[type]}</p>`+primary(({check:'查看恢复建议',swim:'查看游泳安排',cycle:'查看周期',posture:'体态打卡'})[type],type,'lime'));
   }
-  const n=postureCount(d),next=posture.findIndex((p,i)=>!state.posture[d]?.[i]);
+  const n=postureCount(d),next=posture.findIndex((p,i)=>!state.posture[d]?.[i]),due=backupDue();
   return pair(brand(),button(md(d)+' · '+dow(d),'cal','date'),'mast')+head('今天',p.kind==='cycle'?p.title:'训练第 '+w+' 周')+
     `<div class="weekstrip">${strip}</div>`+lead+
     card(row('heart','恢复检查',stateNames[check],'check',hold?'red':''),'rows solo')+
     (previous?card(row('clock','继续昨天的 '+labelDay(previous.day),'记录仍归入 '+md(previous.date),'resume '+keyOf(previous.date,previous.day)),'rows solo'):'')+
+    (due?card(row('lock','导出一份备份',dateOK(db.backup(EXPORTED))?'距上次导出已 '+due+' 天，之后有新的训练记录':'训练记录只存在这台设备上，还没有导出过','backup','gold'),'rows solo'):'')+
     section('体态与久坐',n+' / 7 项')+button(pair('<small>'+(next<0?'今日已完成':'下一项')+'</small>','<strong>查看全部</strong>')+pair(`<b>${next<0?'今天已全部打卡':posture[next][0]}</b>`,`<small>${['2 组 × 10 次','2 组 × 8 至 10 次','每侧 30 秒 × 2','8 次','每侧 30 秒','每侧 6 至 8 次','2 至 3 分钟'][next]||'7 / 7'}</small>`)+bar(n,7),'posture','card reset');
 }

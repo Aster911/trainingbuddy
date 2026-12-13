@@ -1,5 +1,5 @@
 'use strict';
-const KEY='aster-training-v1', V4_COPY=KEY+'-before-v5', PREVIOUS=KEY+'-before-import';
+const KEY='aster-training-v1', V4_COPY=KEY+'-before-v5', PREVIOUS=KEY+'-before-import', EXPORTED=KEY+'-exported';
 const pad=n=>String(n).padStart(2,'0');
 function today() {
   const d=new Date();
@@ -84,7 +84,7 @@ function readData(raw) {
   return out;
 }
 function createStore(storage) {
-  let raw=null, data, error='', stale=false;
+  let raw=null, data, error='', stale=false, gone=false;
   try {
     raw=storage.getItem(KEY);
     data=raw===null?{...blank(),startDate:today()}:readData(raw);
@@ -96,28 +96,47 @@ function createStore(storage) {
     if(storage.getItem(name)!==text)throw Error('write');
   }
   function check() {
-    try { if(storage.getItem(KEY)!==raw)stale=true }catch{error='无法读取本机存储。'}
+    try {
+      const now=storage.getItem(KEY);
+      // No code path removes KEY, so a missing key means the site data was cleared under this page.
+      if(now!==raw){stale=true;gone=now===null&&raw!==null}
+    }catch{error='无法读取本机存储。'}
     return !stale&&!error;
+  }
+  // Put this page's copy back after such a wipe. Never overwrites anything written since.
+  function restore() {
+    try {
+      if(!gone||error||storage.getItem(KEY)!==null)return false;
+      copy(KEY,raw);stale=gone=false;return true;
+    } catch { return false }
   }
   function commit(next,importing=false) {
     if(!check())return false;
+    let nextRaw,before=null,rotated=false,ok=false;
     try {
-      const nextRaw=JSON.stringify({...next,schema:5});
+      nextRaw=JSON.stringify({...next,schema:5});
       const verified=readData(nextRaw);
       if(raw!==null) {
         if(data.schema!==5 && storage.getItem(V4_COPY)===null)copy(V4_COPY,raw);
-        if(importing)copy(PREVIOUS,raw);
+        if(importing){before=storage.getItem(PREVIOUS);rotated=true;copy(PREVIOUS,raw)}
       }
       if(!check())return false;
       copy(KEY,nextRaw);
-      raw=nextRaw;data=verified;return true;
+      raw=nextRaw;data=verified;ok=true;return true;
     } catch {
       error='写入或校验失败。请先导出记录，检查可用空间后重新载入。';
       return false;
+    } finally {
+      // The import did not land: put the older restore copy back rather than keep a duplicate of the current records.
+      if(rotated&&!ok&&before!==null){try{if(storage.getItem(KEY)!==nextRaw)storage.setItem(PREVIOUS,before)}catch{}}
     }
   }
-  return {get data(){return data},get raw(){return raw},get error(){return stale?'另一个页面已更新记录。为避免覆盖，当前页面已暂停写入。':error},
-    check,commit,backup(k){try{return storage.getItem(k)}catch{return null}}};
+  return {get data(){return data},get raw(){return raw},get gone(){return gone},
+    get error(){return gone?'本机存储里的记录已被清除，这个页面里还留着最后一份。请先点「写回本机记录」或导出，不要直接重新载入。':
+      stale?'另一个页面已更新记录。为避免覆盖，当前页面已暂停写入。':error},
+    check,commit,restore,backup(k){try{return storage.getItem(k)}catch{return null}},
+    // Side notes kept outside the records (e.g. the last export date). Never throws.
+    mark(k,v){try{storage.setItem(k,v);return true}catch{return false}}};
 }
 function weekOn(d) {
   return Math.min(12,Math.max(1,+state.weekOverride||Math.floor(diff(d,state.startDate)/7)+1));
@@ -189,6 +208,10 @@ const totalOf=a=>a.reduce((n,t)=>n+t.count,0);
 const doneOf=s=>values(s?.sets||{}).filter(done).length;
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.day-a.day;
 const sessions=()=>values(state.sessions).sort(newest);
+// A session older than yesterday can no longer be reopened, so it counts as finished.
+const closed=s=>!!s.finished||diff(today(),s.date)>1;
+// Same static target (rep range and set count). A day that reuses an exercise with another target is compared separately.
+const sameTarget=e=>h=>{const x=exercise(h.s.day,h.i);return x[3]===e[3]&&x[2]===e[2]};
 function historyFor(e,before='9999-12-31') {
   return sessions().filter(s=>s.date<before).flatMap(s=>{
     const i=plans[s.day].items.findIndex(x=>e[1]===x[1]);
@@ -202,17 +225,19 @@ function recommend(item,d,hist) {
   if(body(e)||e[3].includes('秒'))return '保持稳定和自然呼吸，动作变形就提前结束。';
   if(!hist.length)return '从轻负重开始，每组保留 2 至 4 次余力。';
   // Require two comparable sessions. V4 targets cannot be reconstructed reliably.
-  const lastTwo=hist.slice(0,2),weight=+hist[0].sets[0].weight;
+  const steady='先稳住动作和次数，保留余力，避免耸肩或借腰发力。';
+  const same=hist.filter(sameTarget(e));
+  if(!same.length)return steady;
+  const lastTwo=same.slice(0,2),weight=+same[0].sets[0].weight;
   const qualifies=({s,i,sets})=>{
     const t=s.plan?.targets[i],r=state.recovery[s.date];
-    if(!s.finished||!t||s.plan.light||s.plan.legacy||t.count!==count||t.range!==e[3]||sets.length!==count||
+    if(!closed(s)||!t||s.plan.light||s.plan.legacy||t.count!==count||t.range!==e[3]||sets.length!==count||
       r?.red!=='no'||readiness(s.date)!=='ok')return false;
     const high=Number(t.range.match(/\d+/g).at(-1));
     return sets.every((v,k)=>v.j===k&&+v.weight===weight&&+v.reps>=high&&+v.rir>=3);
   };
   return weight>0&&lastTwo.length===2&&lastTwo[0].s.date!==lastTwo[1].s.date&&lastTwo.every(qualifies)?
-    '连续两次达标。若动作稳定、腰背舒适且不耸肩，可试最小增量，从次数下限开始。':
-    '先稳住动作和次数，保留余力，避免耸肩或借腰发力。';
+    '连续两次达标。若动作稳定、腰背舒适且不耸肩，可试最小增量，从次数下限开始。':steady;
 }
 function counts(o) {
   return [values(o.sessions).filter(s=>doneOf(s)>0).length,values(o.sessions).reduce((n,s)=>n+doneOf(s),0),

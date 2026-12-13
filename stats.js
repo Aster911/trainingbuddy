@@ -19,7 +19,7 @@ function calendarPage() {
   }).join('');
   const plan=schedule(d),r=state.recovery[d],p=state.swim[d],score=state.notes[d]?.pain;
   const doneList=ss.filter(s=>s.date===d);
-  let details=doneList.map(s=>row('train',labelDay(s.day)+' · '+titles[s.day],doneOf(s)+' 组 · '+(s.finished?'已结束':'进行中'),'detail '+keyOf(d,s.day))).join('');
+  let details=doneList.map(s=>row('train',labelDay(s.day)+' · '+titles[s.day],doneOf(s)+' 组 · '+(closed(s)?'已结束':'进行中'),'detail '+keyOf(d,s.day))).join('');
   if(hasSwim(d))details+=`<div class="line"><b>游泳 · ${esc(p.minutes||'未填')} 分钟</b><small>${p.breath?'练习了换气　':''}${esc(p.note)}</small></div>`;
   if(postureCount(d))details+=`<div class="line"><b>体态打卡 · ${postureCount(d)} / 7 项</b><small>${posture.filter((x,i)=>state.posture[d][i]).map(x=>x[0]).join('、')}</small></div>`;
   if(hasRecovery(d))details+=`<div class="line"><b>恢复记录 ${present(score)?' · 腰痛 '+score+' / 10':''}</b><small>${questions.filter(([k])=>r?.[k]).map(([k,t,a,b])=>(k==='red'?'警示症状':t)+' '+(r[k]===dims[k][0]?a:b)).join(' · ')}</small></div>`;
@@ -45,7 +45,7 @@ function detail() {
       }).join('')+(present(s.rir?.[i])?'<small>旧版 RIR 仅对应末组。</small>':'')+(present(s.legacyRir?.[i])?'<small>旧版动作 RIR 为 '+s.legacyRir[i]+'，无法对应到具体组。</small>':''));
   }).join('');
   return back()+head(md(s.date),s.date.slice(0,4)+' 年 · '+dow(s.date))+
-    hero(`<div class="eyebrow">${labelDay(s.day)} · ${s.finished?'已结束':'进行中'}${s.plan?.light?' · 减量':''}</div><h2>${titles[s.day]}</h2><p>已完成 ${actual}${target?' / '+target:''} 组</p>`)+sets+
+    hero(`<div class="eyebrow">${labelDay(s.day)} · ${closed(s)?'已结束':'进行中'}${s.plan?.light?' · 减量':''}</div><h2>${titles[s.day]}</h2><p>已完成 ${actual}${target?' / '+target:''} 组</p>`)+sets+
     (s.note?card('<b>备注</b><p class="wrap">'+esc(s.note)+'</p>'):'')+
     (s.date===today()||(!s.finished&&diff(today(),s.date)===1)?button('继续或编辑训练','resume '+ui.id,'secondary wide'):'');
 }
@@ -54,7 +54,7 @@ function historyPage() {
   const days=[...new Set([...Object.keys(state.notes),...Object.keys(state.swim),...Object.keys(state.posture),...Object.keys(state.recovery)])]
     .filter(d=>hasRecovery(d)||hasSwim(d)||postureCount(d)).sort().reverse();
   return back()+head('训练历史')+hero(`<div class="eyebrow">累计完成</div><h2>${count} 组 · ${n} 次力量</h2><p>游泳 ${sw} 次 · 体态 ${post} 天</p>`)+section('力量记录')+
-    card(ss.map(s=>row('train',s.date+' · '+labelDay(s.day),doneOf(s)+' 组 · '+(s.finished?'已结束':'进行中'),'detail '+keyOf(s.date,s.day))).join('')||empty('记录第一组后，就能在这里回看。'),'rows')+
+    card(ss.map(s=>row('train',s.date+' · '+labelDay(s.day),doneOf(s)+' 组 · '+(closed(s)?'已结束':'进行中'),'detail '+keyOf(s.date,s.day))).join('')||empty('记录第一组后，就能在这里回看。'),'rows')+
     section('体态、游泳和恢复')+card(days.map(d=>row(hasSwim(d)?'wave':'heart',d,[postureCount(d)?'体态 '+postureCount(d)+' 项':'',hasSwim(d)?'游泳':'',present(state.notes[d]?.pain)?'腰痛 '+state.notes[d].pain+'/10':hasRecovery(d)?'恢复检查':''].filter(Boolean).join(' · '),'cal '+d)).join('')||empty('暂无记录'),'rows');
 }
 // Area is split at missing observations. No interpolation of unreported symptoms.

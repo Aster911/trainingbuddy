@@ -5,18 +5,30 @@ const db=createStore({
   setItem:(k,v)=>(window.ASTER_PREVIEW||window.localStorage).setItem(k,v)
 });
 let state=db.data,ui={page:'home'},trail=[],offline=demo?'临时试用':'检查离线状态',lastDate=today(),toastHandle;
+// A ticked set whose reps field is momentarily empty while the number is being corrected: {mark, finished}.
+let retick=null;
 const pages={home,work,check:checkPage,picker,cal:calendarPage,stats:statsPage,me,posture:posturePage,
   cycle:cyclePage,food:foodPage,swim:swimPage,backup:backupPage,preview:previewPage,library:resources,
   guide:tutorial,history:historyPage,detail};
+// While a field has focus the iPhone keyboard covers the bottom of the page, so show the toast at the top of the visible area.
+function placeToast(){
+  const el=$('toast'),vv=window.visualViewport;
+  const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);
+  if(!vv||!typing||el.hidden){el.style.top=el.style.bottom='';return}
+  el.style.bottom='auto';
+  el.style.top='calc('+Math.round(vv.offsetTop+12)+'px + env(safe-area-inset-top))';
+}
 function toast(t){
   const el=$('toast');
-  el.textContent=t;el.hidden=false;clearTimeout(toastHandle);
-  toastHandle=setTimeout(()=>{el.hidden=true},2600);
+  el.textContent=t;el.hidden=false;placeToast();clearTimeout(toastHandle);
+  toastHandle=setTimeout(()=>{el.hidden=true;placeToast()},2600);
 }
+window.visualViewport?.addEventListener('resize',placeToast);
+window.visualViewport?.addEventListener('scroll',placeToast);
 function issue() {
-  if(!db.error)return;
+  if(!db.error){$('issue').hidden=true;return}
   $('issue').hidden=false;
-  $('issue').innerHTML=`<b>已暂停保存</b><p>${esc(db.error)}</p>${db.raw!==null?button('导出原始内容','raw'):''} ${state?button('导出当前副本','export'):''}${button('重新载入','reload')}`;
+  $('issue').innerHTML=`<b>${db.gone?'本机记录已被清除':'已暂停保存'}</b><p>${esc(db.error)}</p>${db.gone?button('写回本机记录','rewrite'):''} ${db.raw!==null?button('导出原始内容','raw'):''} ${state?button('导出当前副本','export'):''}${button('重新载入','reload')}`;
 }
 function write(fn) {
   if(!state||db.error){issue();return false}
@@ -28,6 +40,7 @@ function write(fn) {
 function render(scroll=false) {
   issue();
   if(!state){$('app').innerHTML=brand()+head('记录保护')+notice('请保留原始内容。页面没有重置你的训练记录。');$('nav').hidden=true;return}
+  retick=null;
   const memo=$('worknote')?.open,nav=navbar();
   $('nav').hidden=!nav;$('nav').innerHTML=nav;
   $('app').className=nav?'hasNav':'';
@@ -47,11 +60,26 @@ function requestWork(id) {
   if(['missing','stop','pain'].includes(readiness(today())))return go('check',{pending:id});
   trail=[];startWork(id);
 }
-function exportText(raw,name) {
-  if(raw==null)return;
+function download(raw,file) {
   const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
-  const a=document.createElement('a');a.href=url;a.download='aster-training-'+name+'-'+today()+'.json';
+  const a=document.createElement('a');a.href=url;a.download=file;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+// On phones prefer the system share sheet (save to Files, AirDrop); elsewhere keep the plain download.
+// saved() runs once the file has been handed over. A cancelled share sheet counts as not exported.
+function exportText(raw,name,saved=()=>{}) {
+  if(raw==null)return;
+  const file='aster-training-'+name+'-'+today()+'.json';
+  const save=()=>{download(raw,file);saved()};
+  try {
+    const phone=navigator.maxTouchPoints>0||navigator.standalone||window.matchMedia?.('(display-mode: standalone)').matches;
+    const f=new File([raw],file,{type:'application/json'});
+    if(phone&&navigator.share&&navigator.canShare?.({files:[f]})){
+      navigator.share({files:[f]}).then(saved,e=>{if(!['AbortError','InvalidStateError'].includes(e?.name))save()});
+      return;
+    }
+  } catch {}
+  save();
 }
 function preview(raw,filename){
   try {const data=readData(raw);go('preview',{data,filename})}
@@ -62,7 +90,10 @@ function dispatch(cmd) {
   switch(a) {
     case 'reload':location.reload();break;
     case 'raw':exportText(db.raw,'original');break;
-    case 'export':exportText(JSON.stringify(state,null,2),demo?'sample':'backup');break;
+    case 'export':exportText(JSON.stringify(state,null,2),demo?'sample':'backup',()=>{
+      if(!demo&&db.mark(EXPORTED,today())&&ui.page==='backup'&&!db.error)render();
+    });break;
+    case 'rewrite':db.restore();db.check();render();break;
     case 'back':pop();break;
     case 'home':go('home',{},true);break;
     case 'cal':go('cal',{selected:p||d},!p);break;
@@ -93,14 +124,24 @@ function dispatch(cmd) {
       }
       break;
     }
-    case 'timer':setTimer(id,p==='stop'?0:p==='add'?(rest?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0)+15:+p);render();break;
+    case 'timer':{
+      const left=rest?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0;
+      if(p==='add')setTimer(id,left+15,Math.max(rest?.seconds||0,left+15));
+      else setTimer(id,p==='stop'?0:+p);
+      render();break;
+    }
     case 'tick':toggle(ui.i,+p);break;
-    case 'finish':
-      if(!doneOf(state.sessions[id]))return toast('请先记录至少一组。');
+    case 'finish':{
+      const s=state.sessions[id];
+      if(!doneOf(s))return toast('请先记录至少一组。');
+      // Filled-in but unticked sets stay drafts for good once the session can no longer be reopened.
+      const drafts=values(s.sets).filter(v=>!done(v)&&num(v.reps,99999,true)&&+v.reps>0).length;
+      if(drafts&&!window.confirm('还有 '+drafts+' 组填了次数但没有勾选，结束后不计入统计。仍要结束吗？'))return;
       if(writeSession(s=>s.finished=true)){
         setTimer('',0);trail=[];go('detail',{id},true);toast(demo?'示例训练已结束':'本次训练已保存在本机');
       }
       break;
+    }
     case 'import':$('restore').click();break;
     case 'snapshot':preview(db.backup(p==='v4'?V4_COPY:PREVIOUS),p==='v4'?'升级前副本':'导入前副本');break;
     case 'replace':
@@ -122,7 +163,7 @@ function rollover() {
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button[data-act]');
   if(!b||rollover())return;
-  if(db.error&&!['raw','export','reload'].includes(b.dataset.act)){issue();return}
+  if(db.error&&!['raw','export','reload','rewrite'].includes(b.dataset.act)){issue();return}
   const invalid=document.querySelector('[aria-invalid="true"]');
   if(invalid&&!db.error){invalid.focus();return toast('请修正标出的数字或清空该项。')}
   dispatch(b.dataset.act);
@@ -146,15 +187,20 @@ function inputField(el) {
     const valid=!present(v)||num(v,f==='rir'?5:99999,f!=='weight')&&(f!=='reps'||+v>0);
     el.setAttribute('aria-invalid',String(!valid));
     if(!valid)return;
-    if(!changeSet(ui.i,j,f,v))return;
-    if(!done(state.sessions[keyOf(ui.date,ui.day)]?.sets[slot(ui.i,j)])){
-      const line=el.closest('.set');
-      if(line?.classList.contains('completed')){
-        line.classList.remove('completed');
-        const check=line.querySelector('button');
-        check.setAttribute('aria-pressed','false');check.setAttribute('aria-label','完成第'+(j+1)+'组');check.textContent=j+1;
-        if(rest?.id===keyOf(ui.date,ui.day))setTimer('',0);
-      }
+    // Correcting a ticked set's reps passes through an empty field. The empty value is stored truthfully as a draft;
+    // the tick comes back by itself when a number is typed into the same field again.
+    const id=keyOf(ui.date,ui.day),mark=id+' '+slot(ui.i,j),cell=()=>state.sessions[id]?.sets[slot(ui.i,j)];
+    const was=done(cell()),finished=!!state.sessions[id]?.finished;
+    const again=f==='reps'&&present(v)&&retick?.mark===mark?retick:null;
+    if(!changeSet(ui.i,j,f,v,again))return;
+    if(f==='reps'&&was&&!present(v))retick={mark,finished};
+    else if(again)retick=null;
+    const ok=done(cell()),line=el.closest('.set');
+    if(line&&line.classList.contains('completed')!==ok){
+      line.classList.toggle('completed',ok);
+      const check=line.querySelector('button');
+      check.setAttribute('aria-pressed',String(ok));check.setAttribute('aria-label',(ok?'撤销':'完成')+'第'+(j+1)+'组');
+      check.innerHTML=ok?icon('check',19):j+1;
     }
     syncWorkStatus();return;
   }
@@ -176,6 +222,8 @@ function inputField(el) {
       case 'minutes':(x.swim[d]??={}).minutes=el.value;break;
     }
   });
+  // Same rule as the answer buttons: once training is paused for pain, a running rest countdown is dropped.
+  if(ok&&paused(d))setTimer('',0);
   if(ok&&!['minutes','swimnote'].includes(f))render();
 }
 document.addEventListener('input',ev=>{
@@ -191,7 +239,7 @@ $('restore').addEventListener('change',async ev=>{
   catch{toast('文件太大或读取失败，当前记录未更改。')}
 });
 window.addEventListener('storage',e=>{if((e.key===KEY||e.key===null)&&!db.check())issue()});
-function refresh(){if(!db.check())issue();rollover();updateTimer()}
+function refresh(){if(!db.check())issue();rollover();updateTimer();holdScreen()}
 window.addEventListener('pageshow',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 setInterval(()=>{if(!document.hidden){updateTimer();rollover()}},500);
@@ -208,4 +256,6 @@ if(!demo){
   }else offlineLabel('当前环境不支持离线安装');
 }
 if(state&&db.raw===null&&!demo&&db.commit(state))state=db.data;
+// Ask the browser not to evict this site's storage. Harmless where it is unsupported or declined.
+if(!demo)try{navigator.storage?.persisted?.().then(p=>p||navigator.storage.persist?.()).catch(()=>{})}catch{}
 render(true);
