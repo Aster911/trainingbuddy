@@ -171,7 +171,7 @@ function work() {
   const first=it.visible.find(k=>k<it.count&&!done(s?.sets[slot(it.i,k)]));
   const next=items.slice(j+1).concat(items.slice(0,j)).find(a=>a.complete<a.count);
   const idNext=next?.i;
-  const history=historyFor(e,d),prior=(history.find(sameTarget(e))||history[0])?.sets.at(-1),tip=recommend(it,d,history);
+  const w=s?.plan?.week||weekOn(d),history=historyFor(e,d),prior=(history.find(sameTarget(e,w))||history[0])?.sets.at(-1),tip=recommend(it,d,history,w);
   const listed=mode==='list',logOnly=hold||missing;
   const report=()=>{
     if(hold)return safety(paused(today())?today():d)+button('仅补记 · 查看恢复检查','check','wide secondary');
@@ -180,8 +180,10 @@ function work() {
     return '';
   };
   const counter=hold||missing?'':timerBox(id);
+  // A finished session with filled-in but unticked sets goes through the finish question again.
+  const saved=!!s?.finished&&!draftsOf(s);
   const footer=`<details class="card" id="worknote"><summary>训练备注与腰背感受</summary><textarea data-field="note" rows="3" aria-label="训练备注" placeholder="记下器械档位、腰背感受或动作调整">${esc(s?.note)}</textarea></details>`+
-    button(s?.finished?'查看已保存记录':groups?'结束并保存本次训练':'先返回，记录自动保存',s?.finished?'detail '+id:groups?'finish':'home','secondary wide finishAction');
+    button(saved?'查看已保存记录':groups?'结束并保存本次训练':'先返回，记录自动保存',saved?'detail '+id:groups?'finish':'home','secondary wide finishAction');
   let html=pair(back(labelDay(day),'home'),segments([['专注','focus'],['列表','list']],mode),'worktop')+
     (d!==today()?notice('跨日训练 · 本次仍记在 '+md(d)+'。'+button('回到今天','home')):'')+report();
   if(listed)return html+section('整套训练',groups+' / '+total+' 组')+counter+pair(logOnly?'<small>仅补记已完成的动作。</small>':'<small>器械被占用时，可以先练其他动作。</small>',button('换训练日','picker'))+

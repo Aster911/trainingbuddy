@@ -135,7 +135,7 @@ function dispatch(cmd) {
       const s=state.sessions[id];
       if(!doneOf(s))return toast('请先记录至少一组。');
       // Filled-in but unticked sets stay drafts for good once the session can no longer be reopened.
-      const drafts=values(s.sets).filter(v=>!done(v)&&num(v.reps,99999,true)&&+v.reps>0).length;
+      const drafts=draftsOf(s);
       if(drafts&&!window.confirm('还有 '+drafts+' 组填了次数但没有勾选，结束后不计入统计。仍要结束吗？'))return;
       if(writeSession(s=>s.finished=true)){
         setTimer('',0);trail=[];go('detail',{id},true);toast(demo?'示例训练已结束':'本次训练已保存在本机');
@@ -238,8 +238,9 @@ $('restore').addEventListener('change',async ev=>{
   try{if(f.size>12000000)throw Error();preview(await f.text(),f.name)}
   catch{toast('文件太大或读取失败，当前记录未更改。')}
 });
-window.addEventListener('storage',e=>{if((e.key===KEY||e.key===null)&&!db.check())issue()});
-function refresh(){if(!db.check())issue();rollover();updateTimer();holdScreen()}
+// issue() runs whatever the check says, so a warning also goes away once storage matches this page again.
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){db.check();issue()}});
+function refresh(){db.check();issue();rollover();updateTimer();holdScreen()}
 window.addEventListener('pageshow',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 setInterval(()=>{if(!document.hidden){updateTimer();rollover()}},500);

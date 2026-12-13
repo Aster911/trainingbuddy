@@ -83,8 +83,10 @@ function readData(raw) {
   out.startDate ||=values(x.sessions).map(s=>s.date).sort()[0]||today();
   return out;
 }
+// A diary nobody has written into yet: exactly what a first launch stores, whatever its start date.
+const untouched=t=>{try{return JSON.stringify({...JSON.parse(t),startDate:''})===JSON.stringify({...blank(),startDate:'',schema:5})}catch{return false}};
 function createStore(storage) {
-  let raw=null, data, error='', stale=false, gone=false;
+  let raw=null, data, error='', stale=false, gone=false, behind=false;
   try {
     raw=storage.getItem(KEY);
     data=raw===null?{...blank(),startDate:today()}:readData(raw);
@@ -98,16 +100,24 @@ function createStore(storage) {
   function check() {
     try {
       const now=storage.getItem(KEY);
-      // No code path removes KEY, so a missing key means the site data was cleared under this page.
-      if(now!==raw){stale=true;gone=now===null&&raw!==null}
+      if(now!==raw) {
+        // A page that had already been told it is behind stays marked, so it cannot later claim the last copy.
+        behind||=stale&&!gone;
+        stale=true;
+        // No code path removes KEY, so a missing key means the site data was cleared under this page. The empty
+        // diary that a page opened afterwards has stored counts as missing too, until something is written into it.
+        gone=raw!==null&&(now===null||(untouched(now)&&!untouched(raw)));
+      } else stale=gone=behind=false; // storage holds this page's own text again: nothing left to protect
     }catch{error='无法读取本机存储。'}
     return !stale&&!error;
   }
-  // Put this page's copy back after such a wipe. Never overwrites anything written since.
+  // Put this page's copy back after such a wipe, verbatim. Never overwrites anything a page has written into since.
+  // Another error (unreadable records, an earlier failed save) does not prevent it; that error stays reported.
   function restore() {
     try {
-      if(!gone||error||storage.getItem(KEY)!==null)return false;
-      copy(KEY,raw);stale=gone=false;return true;
+      const now=storage.getItem(KEY);
+      if(!gone||(now!==null&&!untouched(now)))return false;
+      copy(KEY,raw);stale=gone=behind=false;return true;
     } catch { return false }
   }
   function commit(next,importing=false) {
@@ -132,7 +142,8 @@ function createStore(storage) {
     }
   }
   return {get data(){return data},get raw(){return raw},get gone(){return gone},
-    get error(){return gone?'本机存储里的记录已被清除，这个页面里还留着最后一份。请先点「写回本机记录」或导出，不要直接重新载入。':
+    get error(){return gone?(behind?'本机存储里的记录已被清除。这个页面留着的是较早的一份，另一个页面保存过更新的内容：那个页面还开着的话，请到那里点「写回本机记录」；否则在这里写回或导出。不要直接重新载入。':
+        '本机存储里的记录已被清除，这个页面里还留着最后一份。请先点「写回本机记录」或导出，不要直接重新载入。'):
       stale?'另一个页面已更新记录。为避免覆盖，当前页面已暂停写入。':error},
     check,commit,restore,backup(k){try{return storage.getItem(k)}catch{return null}},
     // Side notes kept outside the records (e.g. the last export date). Never throws.
@@ -178,6 +189,8 @@ function pinRir(s,i) {
   if(j==null&&present(s.rir?.[i]))(s.legacyRir??={})[i]=s.rir[i];
   if(s.rir)delete s.rir[i];
 }
+// Sets the plan prescribes for an exercise in a given week: two everywhere until week 5, then the table's count.
+const planned=(e,w)=>w<=5?2:e[2];
 function exercises(d,day) {
   const id=keyOf(d,day),s=state.sessions[id],w=s?.plan?.week||weekOn(d),light=!!state.light[d];
   const result=[];
@@ -191,7 +204,7 @@ function exercises(d,day) {
       indices=logged.length?logged:[saved??(w>=g.autoFrom?g.alt:base)];
     }
     for(const i of indices) {
-      const e=exercise(day,i),numSets=w<=5?2:e[2],target=s?.plan?.targets[i];
+      const e=exercise(day,i),numSets=planned(e,w),target=s?.plan?.targets[i];
       const count=target&&s.plan.light===light?target.count:Math.max(1,numSets-(light?1:0));
       const logged=rows(s,i),complete=logged.filter(done).length;
       const visible=Array.from({length:Math.max(count,(logged.at(-1)?.j??-1)+1)},(_,j)=>j).filter(j=>j<count||hasData(s?.sets[slot(i,j)]));
@@ -206,12 +219,15 @@ function snapshot(d,day,items) {
 }
 const totalOf=a=>a.reduce((n,t)=>n+t.count,0);
 const doneOf=s=>values(s?.sets||{}).filter(done).length;
+// Sets with a number of reps typed in but no tick. They are kept, but do not count.
+const draftsOf=s=>values(s?.sets||{}).filter(v=>!done(v)&&num(v.reps,99999,true)&&+v.reps>0).length;
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.day-a.day;
 const sessions=()=>values(state.sessions).sort(newest);
 // A session older than yesterday can no longer be reopened, so it counts as finished.
 const closed=s=>!!s.finished||diff(today(),s.date)>1;
-// Same static target (rep range and set count). A day that reuses an exercise with another target is compared separately.
-const sameTarget=e=>h=>{const x=exercise(h.s.day,h.i);return x[3]===e[3]&&x[2]===e[2]};
+// Same target: the rep range, and the set count prescribed in the week of each session (w is the week of the one
+// being logged). A day that reuses an exercise with another target is compared separately.
+const sameTarget=(e,w)=>h=>{const x=exercise(h.s.day,h.i);return x[3]===e[3]&&planned(x,h.s.plan?.week||weekOn(h.s.date))===planned(e,w)};
 function historyFor(e,before='9999-12-31') {
   return sessions().filter(s=>s.date<before).flatMap(s=>{
     const i=plans[s.day].items.findIndex(x=>e[1]===x[1]);
@@ -219,14 +235,14 @@ function historyFor(e,before='9999-12-31') {
     return sets.length?[{s,i,sets}]:[];
   });
 }
-function recommend(item,d,hist) {
+function recommend(item,d,hist,w) {
   const {e,count}=item;
   if(readiness(today())!=='ok'||readiness(d)!=='ok'||today()!==d)return '';
   if(body(e)||e[3].includes('秒'))return '保持稳定和自然呼吸，动作变形就提前结束。';
   if(!hist.length)return '从轻负重开始，每组保留 2 至 4 次余力。';
   // Require two comparable sessions. V4 targets cannot be reconstructed reliably.
   const steady='先稳住动作和次数，保留余力，避免耸肩或借腰发力。';
-  const same=hist.filter(sameTarget(e));
+  const same=hist.filter(sameTarget(e,w));
   if(!same.length)return steady;
   const lastTwo=same.slice(0,2),weight=+same[0].sets[0].weight;
   const qualifies=({s,i,sets})=>{

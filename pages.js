@@ -58,7 +58,7 @@ function foodPage() {
 function backupPage(){
   return back()+head('本地备份')+notice('备份包含健康信息和备注，请保存到自己的设备。应用不会上传文件。')+
     card('<h2>当前记录</h2>'+summaryCounts(state)+button('导出 JSON','export','primary wide')+button('选择 JSON 预览','import','secondary wide')+
-      (demo?'':`<small>${dateOK(db.backup(EXPORTED))?'上次导出：'+md(db.backup(EXPORTED)):'还没有导出过备份。'}</small>`))+
+      (demo?'':`<small>${dateOK(db.backup(EXPORTED))?'上次导出：'+md(db.backup(EXPORTED)):'这台设备上还没有导出记录。'}</small>`))+
     (db.backup(PREVIOUS)?button('查看上次导入前的记录','snapshot previous','secondary wide'):'')+
     (db.backup(V4_COPY)?button('查看升级前的原始记录','snapshot v4','secondary wide'):'');
 }

@@ -100,6 +100,6 @@ function home() {
     `<div class="weekstrip">${strip}</div>`+lead+
     card(row('heart','恢复检查',stateNames[check],'check',hold?'red':''),'rows solo')+
     (previous?card(row('clock','继续昨天的 '+labelDay(previous.day),'记录仍归入 '+md(previous.date),'resume '+keyOf(previous.date,previous.day)),'rows solo'):'')+
-    (due?card(row('lock','导出一份备份',dateOK(db.backup(EXPORTED))?'距上次导出已 '+due+' 天，之后有新的训练记录':'训练记录只存在这台设备上，还没有导出过','backup','gold'),'rows solo'):'')+
+    (due?card(row('lock','导出一份备份',dateOK(db.backup(EXPORTED))?'距上次导出已 '+due+' 天，之后有新的训练记录':'这台设备上还没有导出记录','backup','gold'),'rows solo'):'')+
     section('体态与久坐',n+' / 7 项')+button(pair('<small>'+(next<0?'今日已完成':'下一项')+'</small>','<strong>查看全部</strong>')+pair(`<b>${next<0?'今天已全部打卡':posture[next][0]}</b>`,`<small>${['2 组 × 10 次','2 组 × 8 至 10 次','每侧 30 秒 × 2','8 次','每侧 30 秒','每侧 6 至 8 次','2 至 3 分钟'][next]||'7 / 7'}</small>`)+bar(n,7),'posture','card reset');
 }
