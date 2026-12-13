@@ -372,3 +372,93 @@ test('[keep] B3 a row with only a weight (no reps) does not trigger the dialog',
     assert.deepEqual(pick(s.sets['0_1'], 'weight', 'reps', 'done'), { weight: '40', reps: '', done: false });
   });
 });
+
+// ---- B3 x A2: drafts in a session that is already finished ----------------------------------------
+// A2 keeps an edited session finished, so the footer has to send it through the finish question again.
+const SAVED = { act: 'detail ' + ID, label: '查看已保存记录' }, UNSAVED = { act: 'finish', label: '结束并保存本次训练' };
+const footer = async page => {
+  const b = page.locator('button.finishAction');
+  return { act: await b.getAttribute('data-act'), label: (await b.innerText()).trim() };
+};
+
+test('[new] B3 a finished session with a newly filled, unticked set asks again; ticking the set settles it', async () => {
+  const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3) }));
+  await withApp({ seed }, async ({ page }) => {
+    const dialogs = answerDialogs(page, false);
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    assert.deepEqual(await footer(page), SAVED, 'nothing pending in a finished session');
+    await page.fill('#weight-1', '40');
+    await page.fill('#reps-1', '12'); // filled, not ticked
+    assert.equal((await sessionOf(page, ID)).finished, true, 'editing does not reopen the session');
+    assert.deepEqual(await footer(page), UNSAVED, 'the footer offers to finish again while a draft is pending');
+    await page.locator('button.finishAction').click();
+    assert.equal(dialogs.length, 1, 'finish must open one confirm dialog');
+    assert.match(dialogs[0].message, /没有勾选/);
+    assert.equal(await h.has(page, 'finish'), true, 'cancelled: still on the work page');
+    await h.act(page, 'tick 1');
+    assert.equal((await sessionOf(page, ID)).sets['0_1'].done, true, 'set 2 is ticked now');
+    assert.deepEqual(await footer(page), SAVED, 'no draft left');
+  });
+});
+
+test('[new] B3 un-ticking a set of a finished session brings the question back; accepting keeps the draft and saves', async () => {
+  const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3), '0_1': h.set(40, 12, 3) }));
+  await withApp({ seed }, async ({ page }) => {
+    const dialogs = answerDialogs(page, true);
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    await h.act(page, 'tick 1'); // un-tick: the row keeps its numbers
+    assert.equal((await sessionOf(page, ID)).finished, true, 'one done set remains, so the session stays finished');
+    assert.deepEqual(await footer(page), UNSAVED);
+    await page.locator('button.finishAction').click();
+    assert.equal(dialogs.length, 1, 'finish must open one confirm dialog');
+    assert.match(dialogs[0].message, /没有勾选/);
+    await page.waitForSelector(`button[data-act="resume ${ID}"]`); // the saved record
+    const s = await sessionOf(page, ID);
+    assert.equal(s.finished, true);
+    assert.deepEqual(pick(s.sets['0_1'], 'reps', 'done'), { reps: '12', done: false }, 'the unticked set stays a draft');
+  });
+});
+
+// ---- A3 in weeks 1-5: every exercise is prescribed two sets ----------------------------------------
+// Dumbbell Bench Press is Day C index 5 (2 sets in the plan table) and the manual swap on Day B, index 8
+// (3 sets in the table). Both are '10–12', so until week 5 the two days show the same target.
+const benchC = (date, list) => session(date, 2, sets(5, list));
+const benchB = (date, list) => ({ date, day: 1, sets: sets(8, list), finished: true,
+  plan: { week: weekOf(date), light: false, legacy: false, targets: { 8: { name: 'Dumbbell Bench Press', count: list.length, range: '10–12' } } } });
+const benchSeed = (today, ...list) => h.mkState({ sessions: byId(list),
+  recovery: Object.fromEntries([...list.map(s => s.date), today].map(d => [d, h.okCheck()])) });
+const benchHit = [[20, 12, 3], [20, 12, 3]]; // both sets at the upper bound with RIR 3
+// Open today's Day C work page on Dumbbell Bench Press and return what it shows.
+async function benchPage(page) {
+  await h.act(page, 'work');
+  await showExercise(page, 5);
+  assert.match(await h.text(page), /Dumbbell Bench Press/, 'the work page shows Dumbbell Bench Press');
+  return { hint: (await page.locator('#app .notice').allInnerTexts()).join('\n'), targets: await page.locator('#app .targets').innerText() };
+}
+
+// 5.0.0 compared every earlier session of the exercise, so this one holds on 5.0.0 as well.
+test('[keep] A3 in weeks 1–5 a newer Day B session with the same shown target is not skipped', async () => {
+  const today = '2026-03-27'; // Friday of week 4, Day C
+  const seed = benchSeed(today, benchC('2026-03-13', benchHit), benchC('2026-03-20', benchHit), benchB('2026-03-25', [[20, 10, 1], [20, 10, 1]]));
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await benchPage(page);
+    assert.match(targets, /2 组 × 10–12/, 'today is two sets of 10–12, exactly what the Day B session was');
+    assert.match(targets, /× 10 次/, '上次 is the newer Day B session');
+    assert.match(hint, /先稳住动作和次数/, 'the newest session with this target missed it');
+    assert.doesNotMatch(hint, /连续两次达标/);
+  });
+});
+
+test('[new] A3 from week 6 the same exercise with another set count on Day B is compared separately', async () => {
+  const today = '2026-04-24'; // Friday of week 8, Day C: bench press is 2 sets here and 3 sets on Day B
+  const seed = benchSeed(today, benchC('2026-04-10', benchHit), benchC('2026-04-17', benchHit),
+    benchB('2026-04-22', [[20, 10, 1], [20, 10, 1], [20, 10, 1]]));
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await benchPage(page);
+    assert.match(targets, /2 组 × 10–12/);
+    assert.match(targets, /× 12 次/, '上次 is the last Day C session');
+    assert.match(hint, /连续两次达标/);
+  });
+});

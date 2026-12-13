@@ -187,6 +187,179 @@ test('[keep] B1 records changed by another page pause saving without a rewrite b
   });
 });
 
+// ---------------------------------------------------------------- B1 with more than one page, or another error
+
+// Another tab on the same storage. It shares the browser context (hence the fake clock) and is not seeded.
+async function secondTab(context, errors) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(server.url);
+  await page.waitForSelector('#app');
+  assert.equal(await page.evaluate(() => today()), '2026-03-09', 'the second tab runs on the same fake clock');
+  return page;
+}
+const hasRewrite = page => page.locator('#issue button[data-act="rewrite"]').count().then(n => n > 0);
+const issueHidden = page => page.locator('#issue').isHidden();
+const setKey = (page, text) => page.evaluate(([k, v]) => localStorage.setItem(k, v), [h.KEY, text]);
+// Answer one question of today's recovery check: a real save made by the page.
+async function answerSleep(page) {
+  await h.act(page, 'check');
+  await h.act(page, 'answer sleep 1');
+}
+
+test('[new] B1 a fresh page opened after the wipe does not take the write-back away', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, context, errors }) => {
+    await wipe(page);
+    assert.equal(await hasRewrite(page), true, 'the cleared-storage warning offers the write-back');
+    const fresh = await secondTab(context, errors);
+    assert.deepEqual((await h.stored(fresh)).sessions, {}, 'opening the app again stored an empty first-run diary');
+    await pageshow(page);
+    assert.match(await issueText(page), /已被清除/);
+    assert.doesNotMatch(await issueText(page), /另一个页面已更新记录/);
+    assert.equal(await hasRewrite(page), true, 'still offered after the app was opened again');
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), LIVE, 'the records replace the empty diary byte for byte');
+    assert.equal(await issueHidden(page), true);
+    // The fresh page is now the one that is behind.
+    await pageshow(fresh);
+    assert.match(await issueText(fresh), /另一个页面已更新记录/);
+    assert.equal(await hasRewrite(fresh), false);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 a fresh page opened before the old page notices the wipe leaves the write-back available', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, context, errors }) => {
+    await page.evaluate(() => localStorage.clear()); // the page has not looked at storage yet
+    const fresh = await secondTab(context, errors);
+    assert.deepEqual((await h.stored(fresh)).sessions, {}, 'opening the app again stored an empty first-run diary');
+    await pageshow(page);
+    assert.match(await issueText(page), /已被清除/);
+    assert.equal(await hasRewrite(page), true);
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), LIVE);
+    assert.equal(await issueHidden(page), true);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[keep] B1 a fresh page that has been used after the wipe is never overwritten', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, context, errors }) => {
+    await wipe(page);
+    const fresh = await secondTab(context, errors);
+    await answerSleep(fresh);
+    const used = await h.raw(fresh);
+    assert.equal(JSON.parse(used).recovery['2026-03-09'].sleep, 'poor', 'the fresh page saved an answer');
+    await pageshow(page);
+    assert.match(await issueText(page), /另一个页面已更新记录/);
+    assert.equal(await hasRewrite(page), false, 'no write-back over records that are in use');
+    assert.equal(await page.locator('#issue button[data-act="export"]').count(), 1, 'the old page can still export its copy');
+    assert.equal(await h.raw(page), used);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 a page that was already behind says so after a wipe and can still write its older copy back', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, errors }) => {
+    await wipe(page);
+    assert.match(await issueText(page), /最后一份/, 'an up-to-date page holds the last copy');
+    assert.doesNotMatch(await issueText(page), /较早/);
+  });
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, errors }) => {
+    await setKey(page, OTHER); // another page saved something newer
+    await pageshow(page);
+    assert.match(await issueText(page), /另一个页面已更新记录/);
+    await wipe(page);
+    const warning = await issueText(page);
+    assert.match(warning, /已被清除/);
+    assert.match(warning, /较早/, 'the page admits that its copy is the older one');
+    assert.doesNotMatch(warning, /最后一份/);
+    assert.equal(await hasRewrite(page), true, 'it may be the only copy left, so the write-back stays possible');
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), LIVE);
+    assert.equal(await issueHidden(page), true);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 write-back also works when the stored text could not be read', async () => {
+  const BROKEN = '{broken';
+  await withApp({ seed: BROKEN, now: LIVE_NOW }, async ({ page, errors }) => {
+    assert.match(await h.text(page), /记录保护/);
+    assert.match(await issueText(page), /无法解析/);
+    await wipe(page);
+    assert.match(await issueText(page), /已被清除/);
+    assert.equal(await hasRewrite(page), true);
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), BROKEN, 'the original text is back, byte for byte');
+    assert.match(await issueText(page), /无法解析/, 'the original problem is reported again');
+    assert.equal(await hasRewrite(page), false);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 write-back also works after an earlier save failed', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, errors }) => {
+    // Saving the records fails, as it does when storage is full.
+    await page.evaluate(k => {
+      const real = Storage.prototype.setItem;
+      window.__unblock = () => { Storage.prototype.setItem = real; };
+      Storage.prototype.setItem = function (key, value) {
+        if (key === k) throw new DOMException('full', 'QuotaExceededError');
+        return real.call(this, key, value);
+      };
+    }, h.KEY);
+    await answerSleep(page);
+    assert.match(await issueText(page), /写入或校验失败/);
+    assert.equal(await h.raw(page), LIVE, 'the failed save left the records alone');
+    await page.evaluate(() => window.__unblock());
+    await wipe(page);
+    assert.match(await issueText(page), /已被清除/);
+    assert.equal(await hasRewrite(page), true);
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), LIVE, 'the last good copy is back');
+    assert.match(await issueText(page), /写入或校验失败/, 'saving stays paused until the page is reloaded');
+    await page.reload();
+    await page.waitForSelector('#app');
+    assert.equal(await issueHidden(page), true, 'a reload now finds the records');
+    assert.equal(await h.raw(page), LIVE);
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 when one page writes the records back, the other page resumes by itself', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, context, errors }) => {
+    const other = await secondTab(context, errors);
+    assert.equal(await h.raw(other), LIVE, 'the second page loaded the same records without writing');
+    await wipe(page);
+    await pageshow(other);
+    assert.match(await issueText(page), /已被清除/);
+    assert.match(await issueText(other), /已被清除/);
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), LIVE);
+    // No pageshow here: the storage event alone has to clear the warning on the other page.
+    assert.equal(await settle(() => issueHidden(other), v => v === true, 50), true, 'the warning disappears on the other page');
+    await answerSleep(other);
+    assert.equal((await h.stored(other)).recovery['2026-03-09'].sleep, 'poor', 'the other page saves again');
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 a paused page resumes once storage holds its own text again', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, errors }) => {
+    await setKey(page, OTHER);
+    await pageshow(page);
+    assert.match(await issueText(page), /另一个页面已更新记录/);
+    await setKey(page, LIVE);
+    await pageshow(page);
+    assert.equal(await issueHidden(page), true, 'nothing left to protect: the page is current again');
+    await answerSleep(page);
+    assert.equal((await h.stored(page)).recovery['2026-03-09'].sleep, 'poor', 'saving works again');
+    assert.deepEqual(errors, []);
+  });
+});
+
 // ---------------------------------------------------------------- A6-backup (i) persistent storage
 
 // Replaces navigator.storage; counts calls on window.__st.
@@ -405,6 +578,22 @@ test('[keep] A6 home shows no backup reminder when nothing is due', async () => 
       assert.deepEqual(errors, [], label);
     });
   }
+});
+
+test('[new] A6 the reminder does not claim that nothing was ever exported', async () => {
+  // True for someone who just imported a backup or exported under 5.0.0: only this device has no export on record.
+  const seed = h.mkState({ sessions: oneSession('2026-03-02'), recovery: { '2026-03-02': h.okCheck() } });
+  await withApp({ seed, now: h.local('2026-03-23T10:00:00') }, async ({ page, errors }) => {
+    assert.equal(await reminder(page).count(), 1, 'home shows button.row[data-act="backup"]');
+    const row = await reminder(page).innerText();
+    assert.match(row, /这台设备上还没有导出记录/);
+    assert.doesNotMatch(row, /还没有导出过|只存在这台设备上/);
+    await openBackup(page);
+    const body = await h.text(page);
+    assert.match(body, /这台设备上还没有导出记录/);
+    assert.doesNotMatch(body, /还没有导出过/);
+    assert.deepEqual(errors, []);
+  });
 });
 
 // ---------------------------------------------------------------- B4 help text
