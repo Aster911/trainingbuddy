@@ -562,3 +562,148 @@ test('[new] A3 when the set count has just changed, 上次 still comes from the 
     assert.doesNotMatch(hint, /连续两次达标/, 'no session has shown three sets yet');
   });
 });
+
+// ---- A3: sessions that must keep holding the hint back -------------------------------------------------
+// Leg press on Day A (index 0) at 40 lb: two sets of 10–12 until week 5, three from week 6.
+const press = (date, list, opts) => shown(date, 0, 0, 'Seated Leg Press', '10–12', list, opts);
+const pressHit3 = [[40, 12, 3], [40, 12, 3], [40, 12, 3]], pressHit2 = pressHit3.slice(0, 2), pressMiss3 = [[40, 9, 1], [40, 8, 0], [40, 7, 0]];
+
+for (const [what, reduced, last] of [['missed its target', [[40, 8, 0], [40, 7, 0]], /40 lb × 7 次/], ['went well', pressHit2, null]]) {
+  test(`[keep] A3 a reduced day that ${what} holds the hint back the week after`, async () => {
+    // Weeks 7 and 8 on target, week 9 with 今天减量 (two sets shown). Today is the Monday of week 10.
+    const today = '2026-05-04';
+    const list = [press('2026-04-13', pressHit3), press('2026-04-20', pressHit3), press('2026-04-27', reduced, { light: true })];
+    const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list), light: { '2026-04-27': true } });
+    await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+      const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
+      assert.match(targets, /3 组 × 10–12/);
+      if (last) assert.match(targets, last, '上次 is the reduced day, the most recent session');
+      assert.match(hint, /先稳住动作和次数/);
+      assert.doesNotMatch(hint, /连续两次达标/);
+    });
+  });
+}
+
+test('[keep] A3 a reduced day of the other training day holds the hint back as well', async () => {
+  // Wednesday of week 9: Lying Triceps Extension is three sets on Day B (index 9). Friday of week 8 was a reduced Day C (one set).
+  const today = '2026-04-29', name = 'Lying Triceps Extension', hit = [[25, 15, 3], [25, 15, 3], [25, 15, 3]];
+  const list = [shown('2026-04-15', 1, 9, name, '12–15', hit), shown('2026-04-22', 1, 9, name, '12–15', hit),
+    shown('2026-04-24', 2, 7, name, '12–15', [[25, 10, 0]], { light: true })];
+  const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list), light: { '2026-04-24': true } });
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await exercisePage(page, 9, name);
+    assert.match(targets, /3 组 × 12–15/);
+    assert.match(targets, /× 10 次/, '上次 is the reduced Friday');
+    assert.match(hint, /先稳住动作和次数/);
+    assert.doesNotMatch(hint, /连续两次达标/);
+  });
+});
+
+for (const [what, over] of [['a new cycle starts', { startDate: '2026-04-20' }], ['the week is fixed at 5', { weekOverride: '5' }]]) {
+  test(`[keep] A3 when ${what}, last week's missed three-set sessions hold the hint back`, async () => {
+    // On target with two sets in weeks 4-5, short of it with three sets in weeks 6-7. Today shows two sets again.
+    const today = '2026-04-20';
+    const list = [press('2026-03-23', pressHit2), press('2026-03-30', pressHit2), press('2026-04-06', pressMiss3), press('2026-04-13', pressMiss3)];
+    const seed = h.mkState({ ...over, sessions: byId(list), recovery: recoveryFor(today, list) });
+    await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+      const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
+      assert.match(targets, /2 组 × 10–12/);
+      assert.match(targets, /40 lb × 7 次/, '上次 is last week');
+      assert.match(hint, /先稳住动作和次数/);
+      assert.doesNotMatch(hint, /连续两次达标/);
+    });
+  });
+}
+
+test('[keep] A3 two sessions on target in the new cycle give 连续两次达标 again', async () => {
+  const today = '2026-05-04';
+  const list = [press('2026-04-06', pressMiss3), press('2026-04-13', pressMiss3), press('2026-04-20', pressHit2), press('2026-04-27', pressHit2)];
+  const seed = h.mkState({ startDate: '2026-04-20', sessions: byId(list), recovery: recoveryFor(today, list) });
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
+    assert.match(targets, /2 组 × 10–12/);
+    assert.match(hint, /连续两次达标/);
+  });
+});
+
+// ---- B2 x B3: a ticked set under correction while another set is filled in ------------------------------
+// The reps of a ticked set are deleted, another set is typed in and left unticked, then the reps are typed again.
+async function correctAround(page) {
+  await reopen(page, ID);
+  await showExercise(page, 0);
+  await emptyReps(page, 0, 2); // set 1 is being corrected
+  await page.fill('#weight-1', '40');
+  await page.locator('#reps-1').pressSequentially('10'); // set 2: filled, not ticked
+}
+const afterCorrection = async page => {
+  const s = await sessionOf(page, ID);
+  return { set1: pick(s.sets['0_0'], 'reps', 'done'), set2: pick(s.sets['0_1'], 'reps', 'done'), finished: s.finished, footer: await footer(page) };
+};
+const PENDING = { set1: { reps: '11', done: true }, set2: { reps: '10', done: false }, finished: false, footer: UNSAVED };
+
+test('[new] B2 retyping the reps of a ticked set does not finish the session over a set filled in meanwhile, also after answering no', async () => {
+  const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3), '1_0': h.set(30, 12, 3) }));
+  await withApp({ seed }, async ({ page }) => {
+    const dialogs = answerDialogs(page, false);
+    await correctAround(page);
+    assert.equal((await sessionOf(page, ID)).finished, false, 'the pending set reopens the session');
+    await page.locator('button.finishAction').click();
+    assert.equal(dialogs.length, 1, 'the footer asks about the unticked set');
+    await page.locator('#reps-0').pressSequentially('11'); // back to set 1
+    assert.deepEqual(await afterCorrection(page), PENDING, 'set 1 is ticked again, set 2 is still pending, the session stays open');
+    await h.act(page, 'tick 1');
+    assert.equal((await sessionOf(page, ID)).finished, true, 'finished again once set 2 is ticked');
+    assert.deepEqual(await footer(page), SAVED);
+  });
+});
+
+test('[new] B2 the same when the corrected set is the only ticked one', async () => {
+  const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3) }));
+  await withApp({ seed }, async ({ page }) => {
+    await correctAround(page);
+    await page.locator('#reps-0').pressSequentially('11');
+    assert.deepEqual(await afterCorrection(page), PENDING, 'set 1 is ticked again, set 2 is still pending, the session stays open');
+    await h.act(page, 'tick 1');
+    assert.equal((await sessionOf(page, ID)).finished, true, 'finished again once set 2 is ticked');
+    assert.deepEqual(await footer(page), SAVED);
+  });
+});
+
+// A session that was finished with an unticked set (the question was accepted then): set 1 ticked, set 2 a draft.
+const acceptedSeed = () => todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3), '0_1': h.set(40, 10, undefined, false) }));
+
+test('[new] B3 a session finished with an accepted unticked set is finished again after its only ticked set is corrected or re-ticked', async () => {
+  await withApp({ seed: acceptedSeed() }, async ({ page }) => {
+    const dialogs = answerDialogs(page, false);
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    const field = await emptyReps(page, 0, 2);
+    assert.equal((await sessionOf(page, ID)).finished, false, 'no ticked set is left while the field is empty');
+    await field.pressSequentially('11');
+    assert.equal((await sessionOf(page, ID)).finished, true, 'corrected: finished again, the accepted set is not new');
+    await h.act(page, 'tick 0');
+    assert.equal((await sessionOf(page, ID)).finished, false, 'un-ticked: open');
+    await h.act(page, 'tick 0');
+    const s = await sessionOf(page, ID);
+    assert.equal(s.finished, true, 'ticked again: finished');
+    assert.deepEqual(pick(s.sets['0_0'], 'reps', 'done'), { reps: '11', done: true });
+    assert.deepEqual(pick(s.sets['0_1'], 'reps', 'done'), { reps: '10', done: false }, 'the accepted set is untouched');
+    assert.deepEqual(await footer(page), SAVED);
+    assert.deepEqual(dialogs, []);
+  });
+});
+
+test('[new] B3 but it stays open when the accepted unticked set was changed in the meantime', async () => {
+  await withApp({ seed: acceptedSeed() }, async ({ page }) => {
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    await emptyReps(page, 0, 2); // set 1 under correction: the session is open
+    await (await emptyReps(page, 1, 2)).pressSequentially('12'); // the unticked set now says 12 instead of 10
+    await page.locator('#reps-0').pressSequentially('11');
+    const s = await sessionOf(page, ID);
+    assert.deepEqual(pick(s.sets['0_0'], 'reps', 'done'), { reps: '11', done: true }, 'set 1 is ticked again');
+    assert.deepEqual(pick(s.sets['0_1'], 'reps', 'done'), { reps: '12', done: false });
+    assert.equal(s.finished, false, 'the changed set was never accepted');
+    assert.deepEqual(await footer(page), UNSAVED);
+  });
+});
