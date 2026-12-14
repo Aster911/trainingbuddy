@@ -1,0 +1,175 @@
+'use strict';
+const questions=[
+ ['red','有新出现的放射痛、麻木或无力吗？','没有','有'],
+ ['pain','腰背','和平时一样','更疼了'],
+ ['neck','肩颈','放松或轻微紧张','明显紧张'],
+ ['sleep','睡眠','充足','睡眠不足'],
+ ['sore','肌肉酸痛','不影响动作','影响动作'],
+ ['period','经期感受（可选）','无或轻微','明显不适']
+];
+const painPicker=d=>`<label class="pair"><b>腰痛评分</b><select aria-label="腰痛评分" data-field="score">${opt('','未填',state.notes[d]?.pain)}${Array.from({length:11},(_,j)=>opt(j,j+' / 10',state.notes[d]?.pain)).join('')}</select></label>`;
+function checkPage() {
+  const d=today(),r=state.recovery[d]||{},mode=readiness(d),hold=paused(d),pending=ui.pending;
+  const boxes=questions.map(([k,label,a,b],i)=>{
+    return `<fieldset><legend>${label}</legend><div class="answers">${[a,b].map((t,j)=>{
+      const on=r[k]===dims[k][j];
+      return button((on?icon('check',17):'')+t,'answer '+k+' '+j,on?(j===1?'bad':'good'):'',`aria-pressed="${on}"`);
+    }).join('')}</div></fieldset>`;
+  });
+  const can=mode!=='missing'&&!hold;
+  const next=pending||'';
+  return pair(back(),`<span class="meta">${md(d)}</span>`)+head('训练前检查')+
+    card(boxes.shift())+(hold?safety(d):'')+card(boxes.join('')+painPicker(d))+
+    (!hold?card(`<label class="pair"><b>今天减量</b><input type="checkbox" data-field="light" ${state.light[d]?'checked':''}></label><small>每个动作少一组，至少一组。已有的组始终保留。</small>`):'')+
+    (!hold?safety(d):'')+(next?(can?primary('进入训练','open '+next):button('仅补记已完成的训练','open '+next,'secondary wide')):'')+
+    button('返回'+(pending?'上一页':'并保留记录'),'back','subtle wide')+`<p class="meta">再次点选可取消。检查用于训练提醒，不能替代医疗评估。</p>`;
+}
+function picker() {
+  const d=today(),p=schedule(d);
+  return pair(back(),`<span class="meta">${md(d)}</span>`)+head('选择训练')+
+    card(plans.map((plan,i)=>{
+      const s=state.sessions[keyOf(d,i)],n=doneOf(s);
+      return row('train',labelDay(i)+' · '+titles[i],(s?.finished?'已结束 · ':p.day===i?'今日计划 · ':'')+n+' / '+totalOf(exercises(d,i))+' 组','begin '+i);
+    }).join('')+row('wave','游泳与换气','查看计划或补记','swim','blue')+row('sun','体态与久坐','每日活动','posture'),'rows')+
+    notice('今天的安排为「'+p.title+'」。调整顺序不会删除其他训练记录。');
+}
+const clockKey=KEY+'-rest-v5';
+let rest=null;
+try{const cached=!window.ASTER_PREVIEW&&JSON.parse(sessionStorage.getItem(clockKey));if(cached?.end>Date.now()&&cached.end-Date.now()<3600000)rest=cached}catch{}
+function timerFor(id){return rest?.id===id&&rest.end>Date.now()}
+function setTimer(id,sec) {
+  rest=sec?{id,end:Date.now()+sec*1000,seconds:sec}:null;
+  if(window.ASTER_PREVIEW)return;
+  try{if(rest)sessionStorage.setItem(clockKey,JSON.stringify(rest));else sessionStorage.removeItem(clockKey)}catch{}
+}
+function updateTimer() {
+  if(!rest)return;
+  const seconds=Math.max(0,Math.ceil((rest.end-Date.now())/1000));
+  const clock=$('clock');
+  if(clock){
+    clock.textContent=pad(Math.floor(seconds/60))+':'+pad(seconds%60);
+    clock.closest('.timer').style.setProperty('--rest',(seconds/rest.seconds*360)+'deg');
+  }
+  if(seconds===0) {
+    setTimer('',0);
+    if(clock){clock.parentElement.querySelector('small').textContent='休息结束';clock.textContent='00:00';clock.closest('.timer').classList?.add('ended')}
+    toast('休息结束');
+  }
+}
+function timerBox(id) {
+  const on=timerFor(id);
+  return `<div class="timer ${on?'running':''}"><span class="timerIcon">${icon('clock',20)}</span><div class="grow"><small>组间休息</small>${on?'<b id="clock"></b>':'<b>计时</b>'}</div>${on?
+    button('+15 秒','timer add')+button('跳过','timer stop'):
+    [60,90,120].map(s=>button(s+'秒','timer '+s)).join('')}</div>`;
+}
+function startWork(id,mode='focus',i=null) {
+  const [d,a]=id.split('_'),day=Number(a),items=exercises(d,day),s=state.sessions[id];
+  const last=items.find(t=>t.i===s?.cursor&&t.complete<t.count);
+  const it=items.find(t=>t.i===i)||last||items.find(t=>t.complete<t.count)||items[0];
+  ui={page:'work',date:d,day,i:it.i,mode};render(true);
+}
+function writeSession(change) {
+  const {date:d,day}=ui,id=keyOf(d,day),items=exercises(d,day);
+  return write(x=>{
+    const s=x.sessions[id]??={date:d,day,sets:{},finished:false};
+    const legacy=!s.plan&&!!isSet(s);
+    s.plan={...snapshot(d,day,items),legacy:!!(legacy||s.plan?.legacy)};
+    x.day=day;x.selectedDate=d;
+    s.cursor=ui.i;
+    change(s,x);
+  });
+}
+function swap(i) {
+  const {date:d,day}=ui;
+  const it=exercises(d,day).find(t=>t.i===i);
+  if(!it?.g||it.locked)return toast('已记录的动作不能替换，可以先练其他动作。');
+  const next=i===it.g.base?it.g.alt:it.g.base;
+  if(write(x=>{
+    const id=keyOf(d,day);
+    (x.choices[id]??={})[it.g.base]=next;
+    const plan=x.sessions[id]?.plan;
+    if(plan){delete plan.targets[i];plan.targets[next]={name:exercise(day,next)[1],count:it.count,range:exercise(day,next)[3]}}
+  })){ui.i=next;render(true)}
+}
+function changeSet(i,j,field,v) {
+  return writeSession(s=>{
+    pinRir(s,i);
+    const r=s.sets[slot(i,j)]??={weight:'',reps:'',done:false};
+    r[field]=v;
+    if(!done(r))r.done=false;
+    s.finished=false;
+  });
+}
+function toggle(i,j) {
+  const {date:d,day}=ui,id=keyOf(d,day),old=state.sessions[id]?.sets[slot(i,j)];
+  const was=done(old);
+  if(!was&&(!num(old?.reps,99999,true)||+old.reps<=0)){
+    $('reps-'+j)?.focus();return toast('请先填写实际次数或秒数，使用正整数。');
+  }
+  if(!writeSession(s=>{pinRir(s,i);s.sets[slot(i,j)].done=!was;s.finished=false}))return;
+  if(!was&&!paused(today())&&!paused(d)&&readiness(today())!=='missing')setTimer(id,exercise(day,i)[6]);
+  if(was&&rest?.id===id)setTimer(id,0);
+  render(false);
+}
+const fmtSet=(e,v)=>!v?'暂无记录':(body(e)?'':(present(v.weight)?(+v.weight===0?'自重':v.weight+' '+weightUnit(e)):'未填重量')+' × ')+v.reps+' '+unit(e);
+function swapControl(it) {
+  if(!it.g)return '';
+  const other=it.g.base===it.i?it.g.alt:it.g.base;
+  return it.locked?`<small>已录入数据，当前动作已锁定。可从列表切换到其他动作。</small>`:
+    button('换成'+exercise(ui.day,other)[0],'swap '+it.i,'secondary wide');
+}
+function movementList(items,it,s) {
+  return card(items.map((a,k)=>{
+    const selected=a.i===it.i;
+    return button(`<span class="${a.complete>=a.count?'checked':'step'}">${a.complete>=a.count?icon('check',16):k+1}</span><span class="grow">${a.e[0]}</span><span>${a.complete} / ${a.count}</span>${icon('chev',17)}`,'move '+a.i,'move '+(selected?'current':''));
+  }).join(''),'moves');
+}
+function setTable(it,s) {
+  const {e,i}=it;
+  return section('每组记录','RIR 可选')+`<div class="setGrid labels"><span>组</span><span>${body(e)?'负重':hand(e)?'每手 (lb)':'重量 (lb)'}</span><span>${unit(e)==='次'?'次数':unit(e)}</span><span>RIR</span></div>`+
+    it.visible.map(j=>{
+      const v=s?.sets[slot(i,j)]||{},ok=done(v),a=e[0]+'第'+(j+1)+'组';
+      const field=(k,t,ph)=>`<input aria-label="${a+t}" id="${k}-${j}" data-field="${k}" data-j="${j}" type="text" inputmode="${k==='weight'?'decimal':'numeric'}" autocomplete="off" placeholder="${ph}" value="${esc(v[k])}" maxlength="9">`;
+      return `<div class="setGrid set ${ok?'completed':''}">${button(ok?icon('check',19):j+1,'tick '+j,'toggle',`aria-label="${ok?'撤销':'完成'}第${j+1}组" aria-pressed="${ok}"`)}
+        ${body(e)?'<span>自重</span>':field('weight','重量','—') }${field('reps','次数或秒数','—')}
+        <select aria-label="${a} RIR" data-field="rir" data-j="${j}">${['',0,1,2,3,4,5].map(k=>opt(k,k===''?'—':k===5?'5+':k,rowRir(s,i,j))).join('')}</select></div>`;
+    }).join('')+`<small class="hint">RIR 是这组还能做的次数，不确定可留空。${it.visible.some(j=>j>=it.count)?'减量后保留已录入的额外组。':''}</small>`;
+}
+function work() {
+  const {date:d,day,mode}=ui,id=keyOf(d,day),s=state.sessions[id],items=exercises(d,day);
+  const it=items.find(a=>a.i===ui.i)||items[0],j=items.indexOf(it),e=it.e;
+  ui.i=it.i;
+  const groups=doneOf(s),total=totalOf(items),hold=paused(d)||paused(today()),missing=readiness(today())==='missing';
+  const first=it.visible.find(k=>k<it.count&&!done(s?.sets[slot(it.i,k)]));
+  const next=items.slice(j+1).concat(items.slice(0,j)).find(a=>a.complete<a.count);
+  const idNext=next?.i;
+  const history=historyFor(e,d),prior=history[0]?.sets.at(-1),tip=recommend(it,d,history);
+  const listed=mode==='list',logOnly=hold||missing;
+  const report=()=>{
+    if(hold)return safety(paused(today())?today():d)+button('仅补记 · 查看恢复检查','check','wide secondary');
+    if(missing)return button('仅补记 · 先完成恢复检查','check','secondary wide');
+    if(readiness(today())==='easy')return button(state.light[d]?'减量中 · 查看恢复检查':'建议减量或休息 · 查看检查','check','caution wide');
+    return '';
+  };
+  const counter=hold||missing?'':timerBox(id);
+  const footer=`<details class="card" id="worknote"><summary>训练备注与腰背感受</summary><textarea data-field="note" rows="3" aria-label="训练备注" placeholder="记下器械档位、腰背感受或动作调整">${esc(s?.note)}</textarea></details>`+
+    button(s?.finished?'查看已保存记录':groups?'结束并保存本次训练':'先返回，记录自动保存',s?.finished?'detail '+id:groups?'finish':'home','secondary wide finishAction');
+  let html=pair(back(labelDay(day),'home'),segments([['专注','focus'],['列表','list']],mode),'worktop')+
+    (d!==today()?notice('跨日训练 · 本次仍记在 '+md(d)+'。'+button('回到今天','home')):'')+report();
+  if(listed)return html+section('整套训练',groups+' / '+total+' 组')+counter+pair(logOnly?'<small>仅补记已完成的动作。</small>':'<small>器械被占用时，可以先练其他动作。</small>',button('换训练日','picker'))+
+    movementList(items,it,s)+footer;
+  html+=pair(`<strong>动作 ${j+1} / ${items.length}</strong>`,`<span>已完成 ${groups} / ${total} 组</span>`,'meta trainMeta')+bar(groups,total)+
+    pair(`<div><h1>${e[0]}</h1><small lang="en">${e[1]}</small></div>`,button(icon('play',16)+'看要领','guide '+byName(e[1]),'pill'),'movement')+
+    (logOnly?'':`<div class="targets"><div><small>目标</small><b>${it.count} 组 × ${e[3]}${/侧|秒/.test(e[3])?'':' 次'}</b></div><div><small>上次</small><b>${fmtSet(e,prior)}</b></div></div>`)+
+    counter+setTable(it,s);
+  html+='<div id="setAction">';
+  if(logOnly){
+    if(first!==undefined)html+=primary('补记第 '+(first+1)+' 组','tick '+first);
+    html+=button('查看已记录动作','list','text wide');
+  }else if(it.complete<it.count&&first!==undefined){
+    html+=primary('完成第 '+(first+1)+' 组','tick '+first);
+    if(next)html+=button('下一项　·　'+next.e[0],'move '+idNext,'text wide next');
+  }else if(next)html+=primary('下一项 · '+next.e[0],'move '+idNext);
+  else html+=notice('计划组数已完成。可以在下方补充备注并结束训练。');
+  return html+'</div>'+(tip?notice(tip):'')+(logOnly?'':swapControl(it))+pair(button('换训练日','picker'),button('恢复检查与减量','check'))+footer;
+}

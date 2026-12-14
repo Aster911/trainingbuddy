@@ -1,0 +1,220 @@
+'use strict';
+const KEY='aster-training-v1', V4_COPY=KEY+'-before-v5', PREVIOUS=KEY+'-before-import';
+const pad=n=>String(n).padStart(2,'0');
+function today() {
+  const d=new Date();
+  return [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-');
+}
+const utc=d=>Date.parse(d+'T00:00:00Z');
+const plus=(d,n)=>new Date(utc(d)+n*86400000).toISOString().slice(0,10);
+const diff=(a,b)=>Math.round((utc(a)-utc(b))/86400000);
+const weekday=d=>new Date(utc(d)).getUTCDay();
+const monday=d=>plus(d,-((weekday(d)+6)%7));
+const md=d=>Number(d.slice(5,7))+' 月 '+Number(d.slice(-2))+' 日';
+const shortDate=d=>Number(d.slice(5,7))+'/'+Number(d.slice(-2));
+const dow=d=>'周'+'日一二三四五六'[weekday(d)];
+const dateOK=d=>typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(utc(d)) && plus(d,0)===d;
+const keyOf=(d,day)=>d+'_'+day;
+const slot=(i,j)=>i+'_'+j;
+const exercise=(day,i)=>plans[day].items[i];
+const allExercises=[...new Map(plans.flatMap(p=>p.items.map(e=>[e[1],e]))).values()];
+const byName=name=>allExercises.findIndex(e=>e[1]===name);
+const blank=()=>({phase:'start',day:0,sessions:{},posture:{},notes:{},swim:{},recovery:{},light:{},choices:{},weekOverride:''});
+const obj=x=>x!==null && typeof x==='object' && !Array.isArray(x);
+const present=v=>v!=='' && v!=null;
+const num=(v,limit=99999,int=false)=>['number','string'].includes(typeof v) && /^\d+(?:\.\d+)?$/.test(String(v)) && Number(v)<=limit && (!int||Number.isInteger(+v));
+const hasData=v=>!!v && (v.done||present(v.weight)||present(v.reps)||present(v.rir));
+const done=v=>!!v && v.done===true && num(v.reps,99999,true) && +v.reps>0;
+const entries=Object.entries;
+const values=Object.values;
+const dims={red:['no','yes'],pain:['ok','worse'],neck:['ok','strong'],sleep:['ok','poor'],sore:['ok','strong'],period:['ok','strong']};
+const body=e=>e[4]==='自重'||e[1]==='Supported Split Squat';
+const unit=e=>e[3].includes('秒')?'秒/侧':e[3].includes('侧')?'次/侧':'次';
+const hand=e=>/Row|Kickback|Lateral Raise|Biceps Curl|Reverse Fly|Bench Press|Triceps Extension/.test(e[1]);
+const weightUnit=e=>hand(e)?'lb/手':'lb';
+const validate=(ok)=>{if(!ok)throw Error('备份内容或版本无法识别')};
+function readData(raw) {
+  const x=JSON.parse(raw, (k,v)=>{
+    validate(!['__proto__','prototype','constructor'].includes(k));
+    return v;
+  });
+  validate(obj(x) && (!('schema' in x)||x.schema===5) && ['start','middle','full'].includes(x.phase)
+    && Number.isInteger(x.day) && !!plans[x.day] && obj(x.sessions) && obj(x.posture) && obj(x.notes));
+  validate(!present(x.startDate)||dateOK(x.startDate));
+  validate(!present(x.weekOverride)||(num(x.weekOverride,12,true)&&+x.weekOverride>=1));
+  const out={...blank(),...x};
+  for(const k of ['posture','notes','light','swim','recovery','choices']) {
+    validate(obj(out[k]));
+    if(k==='choices')continue;
+    for(const [d,v] of entries(out[k])) {
+      validate(dateOK(d) && (k==='light'?typeof v==='boolean':obj(v)));
+      if(k==='notes')validate(!present(v.pain)||num(v.pain,10,true));
+      if(k==='posture')validate(entries(v).every(([i,b])=>/^[0-6]$/.test(i)&&typeof b==='boolean'));
+      if(k==='recovery')for(const [f,a] of entries(dims))validate(!present(v[f])||a.includes(v[f]));
+      if(k==='swim')validate((!present(v.minutes)||num(v.minutes,1440))&&(!('breath' in v)||typeof v.breath==='boolean')&&(!('note' in v)||typeof v.note==='string'));
+    }
+  }
+  for(const [id,choices] of entries(out.choices)) {
+    const [d,day]=id.split('_');
+    validate(/_\d$/.test(id)&&dateOK(d)&&id===keyOf(d,day)&&!!plans[day]&&obj(choices));
+    for(const [k,v] of entries(choices))validate(variants[day].some(g=>String(g.base)===k&&[g.base,g.alt].includes(v)));
+  }
+  for(const [id,s] of entries(out.sessions)) {
+    validate(obj(s)&&dateOK(s.date)&&Number.isInteger(s.day)&&!!plans[s.day]&&id===keyOf(s.date,s.day)&&obj(s.sets));
+    validate((!('note'in s)||typeof s.note==='string')&&(!('finished'in s)||typeof s.finished==='boolean'));
+    const indexOK=i=>/^(0|[1-9]\d?)$/.test(i)&&!!exercise(s.day,i);
+    if('legacyRir' in s)validate(obj(s.legacyRir)&&entries(s.legacyRir).every(([i,v])=>indexOK(i)&&num(v,5,true)));
+    if('rir'in s) {
+      validate(obj(s.rir));
+      for(const [i,v] of entries(s.rir))validate(indexOK(i)&&(!present(v)||num(v,5,true)));
+    }
+    for(const [key,v] of entries(s.sets)) {
+      const [i,j]=key.split('_');
+      validate(indexOK(i)&&/^[0-9]$/.test(j)&&key===slot(i,j)&&obj(v));
+      validate((!present(v.weight)||num(v.weight))&&(!present(v.reps)||num(v.reps,99999,true))&&
+        (!present(v.rir)||num(v.rir,5,true))&&(!('done'in v)||typeof v.done==='boolean'));
+    }
+    if('plan'in s) {
+      validate(obj(s.plan)&&Number.isInteger(s.plan.week)&&s.plan.week>=1&&s.plan.week<=12&&typeof s.plan.light==='boolean'&&obj(s.plan.targets));
+      for(const [i,t] of entries(s.plan.targets))validate(indexOK(i)&&obj(t)&&t.name===exercise(s.day,i)[1]&&
+        Number.isInteger(t.count)&&t.count>=1&&t.count<=5&&typeof t.range==='string'&&/^\d+(–\d+)?秒?(\/侧)?$/.test(t.range));
+    }
+  }
+  out.startDate ||=values(x.sessions).map(s=>s.date).sort()[0]||today();
+  return out;
+}
+function createStore(storage) {
+  let raw=null, data, error='', stale=false;
+  try {
+    raw=storage.getItem(KEY);
+    data=raw===null?{...blank(),startDate:today()}:readData(raw);
+  } catch(e) {
+    error=raw===null?'无法读取本机存储。请检查浏览器设置后重试。':'本机记录暂时无法解析，原始内容已保留。';
+  }
+  function copy(name,text) {
+    storage.setItem(name,text);
+    if(storage.getItem(name)!==text)throw Error('write');
+  }
+  function check() {
+    try { if(storage.getItem(KEY)!==raw)stale=true }catch{error='无法读取本机存储。'}
+    return !stale&&!error;
+  }
+  function commit(next,importing=false) {
+    if(!check())return false;
+    try {
+      const nextRaw=JSON.stringify({...next,schema:5});
+      const verified=readData(nextRaw);
+      if(raw!==null) {
+        if(data.schema!==5 && storage.getItem(V4_COPY)===null)copy(V4_COPY,raw);
+        if(importing)copy(PREVIOUS,raw);
+      }
+      if(!check())return false;
+      copy(KEY,nextRaw);
+      raw=nextRaw;data=verified;return true;
+    } catch {
+      error='写入或校验失败。请先导出记录，检查可用空间后重新载入。';
+      return false;
+    }
+  }
+  return {get data(){return data},get raw(){return raw},get error(){return stale?'另一个页面已更新记录。为避免覆盖，当前页面已暂停写入。':error},
+    check,commit,backup(k){try{return storage.getItem(k)}catch{return null}}};
+}
+function weekOn(d) {
+  return Math.min(12,Math.max(1,+state.weekOverride||Math.floor(diff(d,state.startDate)/7)+1));
+}
+const phases=[['动作适应',1,2,'熟悉器械，每周两次力量训练。'],['基础塑形',3,5,'每周三次力量训练，从每个动作两组起步。'],['进阶塑形',6,9,'主要动作保持稳定，部分辅助动作换为单侧版本。'],['强化巩固',10,12,'巩固动作质量，按恢复情况调整训练量。']];
+const phase=w=>phases.find(p=>w<=p[2]);
+const titles=['臀腿与背部','肩背与手臂','臀腿与全身'];
+function schedule(d) {
+  const n=diff(d,state.startDate);
+  if(n<0||n>=84)return {kind:'cycle',title:n<0?'等待周期开始':'本周期已结束'};
+  const day=[0,-1,weekOn(d)>2?1:-1,-1,2,-1,-1][n%7];
+  if(day>=0)return {kind:'strength',title:titles[day],day};
+  if(n%7===1)return {kind:'swim',title:'蛙泳与换气'};
+  return {kind:'rest',title:['','','轻松步行与体态','普拉提或休息','','轻松游泳或散步','休息日'][n%7]};
+}
+function readiness(d) {
+  const r=state.recovery[d]||{};
+  if(r.red==='yes')return 'stop';
+  if(r.pain==='worse'||+state.notes[d]?.pain>=7)return 'pain';
+  if(['red','pain','neck','sleep','sore'].some(f=>!r[f]))return 'missing';
+  if(r.neck==='strong'||r.sore==='strong'||r.period==='strong'||r.sleep==='poor'||state.light[d])return 'easy';
+  return 'ok';
+}
+const paused=d=>['stop','pain'].includes(readiness(d));
+function rows(s,i,onlyDone=false) {
+  if(!s)return [];
+  return entries(s.sets).filter(([k,v])=>k.startsWith(i+'_')&&(onlyDone?done(v):hasData(v)))
+    .map(([k,v])=>({...v,j:Number(k.split('_')[1])})).sort((a,b)=>a.j-b.j);
+}
+function rowRir(s,i,j) {
+  const v=s?.sets[slot(i,j)];
+  if(v&&'rir' in v)return v.rir;
+  return rows(s,i,true).at(-1)?.j===j?s?.rir?.[i]:undefined;
+}
+// Anchor a V4 last-set value to the old row BEFORE adding, editing or unchecking a set.
+function pinRir(s,i) {
+  const j=rows(s,i,true).at(-1)?.j;
+  if(j!=null&&present(s.rir?.[i]))s.sets[slot(i,j)].rir??=s.rir[i];
+  if(j==null&&present(s.rir?.[i]))(s.legacyRir??={})[i]=s.rir[i];
+  if(s.rir)delete s.rir[i];
+}
+function exercises(d,day) {
+  const id=keyOf(d,day),s=state.sessions[id],w=s?.plan?.week||weekOn(d),light=!!state.light[d];
+  const result=[];
+  for(let base=0;base<plans[day].items.length;base++) {
+    if(variants[day].some(g=>g.alt===base))continue;
+    const g=variants[day].find(g=>g.base===base);
+    let indices=[base];
+    if(g) {
+      const logged=[base,g.alt].filter(i=>rows(s,i).length>0);
+      const saved=state.choices[id]?.[base]??[base,g.alt].find(i=>s?.plan?.targets[i]);
+      indices=logged.length?logged:[saved??(w>=g.autoFrom?g.alt:base)];
+    }
+    for(const i of indices) {
+      const e=exercise(day,i),numSets=w<=5?2:e[2],target=s?.plan?.targets[i];
+      const count=target&&s.plan.light===light?target.count:Math.max(1,numSets-(light?1:0));
+      const logged=rows(s,i),complete=logged.filter(done).length;
+      const visible=Array.from({length:Math.max(count,(logged.at(-1)?.j??-1)+1)},(_,j)=>j).filter(j=>j<count||hasData(s?.sets[slot(i,j)]));
+      result.push({i,e,g,count,complete,visible,locked:!!g&&[g.base,g.alt].some(k=>rows(s,k).length)});
+    }
+  }
+  return result;
+}
+function snapshot(d,day,items) {
+  return {week:state.sessions[keyOf(d,day)]?.plan?.week||weekOn(d),light:!!state.light[d],
+    targets:Object.fromEntries(items.map(({i,count,e})=>[i,{name:e[1],count,range:e[3]}]))};
+}
+const totalOf=a=>a.reduce((n,t)=>n+t.count,0);
+const doneOf=s=>values(s?.sets||{}).filter(done).length;
+const newest=(a,b)=>b.date.localeCompare(a.date)||b.day-a.day;
+const sessions=()=>values(state.sessions).sort(newest);
+function historyFor(e,before='9999-12-31') {
+  return sessions().filter(s=>s.date<before).flatMap(s=>{
+    const i=plans[s.day].items.findIndex(x=>e[1]===x[1]);
+    const sets=i>=0?rows(s,i,true):[];
+    return sets.length?[{s,i,sets}]:[];
+  });
+}
+function recommend(item,d,hist) {
+  const {e,count}=item;
+  if(readiness(today())!=='ok'||readiness(d)!=='ok'||today()!==d)return '';
+  if(body(e)||e[3].includes('秒'))return '保持稳定和自然呼吸，动作变形就提前结束。';
+  if(!hist.length)return '从轻负重开始，每组保留 2 至 4 次余力。';
+  // Require two comparable sessions. V4 targets cannot be reconstructed reliably.
+  const lastTwo=hist.slice(0,2),weight=+hist[0].sets[0].weight;
+  const qualifies=({s,i,sets})=>{
+    const t=s.plan?.targets[i],r=state.recovery[s.date];
+    if(!s.finished||!t||s.plan.light||s.plan.legacy||t.count!==count||t.range!==e[3]||sets.length!==count||
+      r?.red!=='no'||readiness(s.date)!=='ok')return false;
+    const high=Number(t.range.match(/\d+/g).at(-1));
+    return sets.every((v,k)=>v.j===k&&+v.weight===weight&&+v.reps>=high&&+v.rir>=3);
+  };
+  return weight>0&&lastTwo.length===2&&lastTwo[0].s.date!==lastTwo[1].s.date&&lastTwo.every(qualifies)?
+    '连续两次达标。若动作稳定、腰背舒适且不耸肩，可试最小增量，从次数下限开始。':
+    '先稳住动作和次数，保留余力，避免耸肩或借腰发力。';
+}
+function counts(o) {
+  return [values(o.sessions).filter(s=>doneOf(s)>0).length,values(o.sessions).reduce((n,s)=>n+doneOf(s),0),
+    values(o.swim).filter(p=>+p.minutes>0||p.breath||p.note).length,values(o.posture).filter(p=>values(p).some(Boolean)).length];
+}
