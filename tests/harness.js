@@ -60,6 +60,9 @@ async function openApp(browser, base, { seed = null, extra = {}, now = local('20
   const items = { ...extra };
   if (seed !== null) items[KEY] = typeof seed === 'string' ? seed : JSON.stringify(seed);
   await page.addInitScript(items => {
+    // Playwright also runs init scripts inside each child frame, including
+    // blocked documents without storage. Only the app should receive fixtures.
+    if (window !== window.top) return;
     if (sessionStorage.getItem('__seeded')) return;
     for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
     sessionStorage.setItem('__seeded', '1');

@@ -92,7 +92,7 @@ function strengthStats() {
   });
   const graph=points.slice(0,7).reverse(),latest=graph.at(-1);
   const described=plain?'每次训练的最佳'+(u.startsWith('秒')?'保持时间':'次数'):'每次训练的最大重量';
-  return card(pair(`<select class="exerciseSelect" aria-label="选择动作" data-field="chart">${options}</select>`,button('要领'+icon('chev',16),'guide '+index))+
+  return card(pair(`<select class="exerciseSelect" aria-label="选择动作" data-field="chart">${options}</select>`,button('看示范'+icon('chev',16),'guide '+index))+
     (latest?.best?pair(`<div class="big">${latest.v}<span>${u}</span>${plain?'':'<b>'+latest.best.reps+' '+unit(e)+'</b>'}</div>`,'<small>最近一次</small>'):'')+
     `<small>${described}（${u}）</small>`+plot(graph)+(!plain?'<small>仅比较同器械、同单位的负重。未填重量留空。</small>':''))
     +section('最近记录',points.length+' 次')+card(points.slice(0,7).map(({s,best,count})=>button(

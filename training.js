@@ -202,7 +202,7 @@ function work() {
   if(listed)return html+section('整套训练',groups+' / '+total+' 组')+counter+pair(logOnly?'<small>仅补记已完成的动作。</small>':'<small>器械被占用时，可以先练其他动作。</small>',button('换训练日','picker'))+
     movementList(items,it,s)+footer;
   html+=pair(`<strong>动作 ${j+1} / ${items.length}</strong>`,`<span>已完成 ${groups} / ${total} 组</span>`,'meta trainMeta')+bar(groups,total)+
-    pair(`<div><h1>${e[0]}</h1><small lang="en">${e[1]}</small></div>`,button(icon('play',16)+'看要领','guide '+byName(e[1]),'pill'),'movement')+
+    pair(`<div><h1>${e[0]}</h1><small lang="en">${e[1]}</small></div>`,button(icon('play',16)+'看示范','guide '+byName(e[1]),'pill'),'movement')+
     (logOnly?'':`<div class="targets"><div><small>目标</small><b>${it.count} 组 × ${e[3]}${/侧|秒/.test(e[3])?'':' 次'}</b></div><div><small>上次</small><b>${fmtSet(e,prior)}</b></div></div>`)+
     counter+setTable(it,s);
   html+='<div id="setAction">';

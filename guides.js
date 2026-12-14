@@ -32,3 +32,39 @@ guideFor(2,6,'核心','臀部、背部','四点支撑，手在肩下方，膝在
 guideFor(2,8,'大腿前侧','臀部','一手扶固定支撑，双脚前后分开，横向留出平衡空间。','在舒适幅度内垂直下蹲，再平稳起身。前膝顺着脚尖方向，避免躯干旋转。');
 guideFor(2,9,'臀部','大腿后侧','仰卧垫上，双脚平踩，髋部垫软垫，用手稳住轻哑铃。','平稳抬髋至身体接近直线，臀部发力，缓慢回落。避免腰部过伸。',gluteBridge);
 guideFor(2,10,'臀部','髋外侧','双手轻扶稳固支撑物，支撑腿微屈，双脚朝前。','一条腿小幅向侧面移开，缓慢收回。保持骨盆水平，身体不向另一侧倾斜。');
+
+// YouTube ID, channel and a viewing cue. These keys describe the displayed movement,
+// independent of its day, position in the list, or the user's saved choices.
+const formVideos=new Map([
+  ['Seated Leg Press',['qCR9bN3G1t4','PureGym','看双脚的位置和膝盖弯曲的幅度']],
+  ['Prone Leg Curl',['SbSNUXPRkc8','PureGym','看膝盖如何对准器械转轴']],
+  ['Dumbbell Glute Bridge',['0rafdvW5bJw','Coach Lavine','看哑铃放在哪里，以及髋部抬多高']],
+  ['Lat Pulldown',['JGeRYIZdojU','PureGym','看横杆下拉到胸前的路线']],
+  ['Chest Supported Row',['Nx0TzjgsI-0','PureGym','看胸口如何贴住斜凳，双肘向后拉']],
+  ['Dead Bug',['ecVUxfanQ8k','Restore Physical Therapy, LLC','看对侧手脚如何一起伸展']],
+  ['Supported Triceps Kickback',['1SQVlVN63gA','Block Fitness','看上臂保持稳定时，手肘如何伸直']],
+  ['Single Arm Chest Supported Row',['IKwRmqJ4Bbw','QuickCoach','看单臂划船时躯干如何保持稳定']],
+  ['Bodyweight Glute Bridge',['tqp5XQPpTxY','PureGym','看抬髋时肩、髋和膝的位置']],
+  ['Supine Heel Slide',['I-zecheREQo','Dr. Sam Ritz | Ritz Wellness','看脚跟怎样贴着地面滑动']],
+  ['Cable Chest Press',['mkhZNBljAnY','Mountain Goat Endurance Coaching','看手柄高度和向前推的路线']],
+  ['Reverse Fly',['JWcFGlSM1e8','Drs. Mike & Kelly Swann','看胸口贴凳时双臂展开的方向']],
+  ['Lateral Raise',['z-kOn7flIZg','PureGym','看手臂抬起时肩膀的位置']],
+  ['Biceps Curl',['umSgj9KpQRk','House Call Personal Training','看坐姿弯举时手肘的位置']],
+  ['Triceps Pushdown',['ZzNuKaKwCJA','OriGym','看上臂和绳端的移动幅度']],
+  ['Modified Side Plank',['aOr1AEGhIwk','Total Physical Therapy','看手肘和膝盖的支撑位置']],
+  ['Prone Y Raise',['3ZjwEIAW2Rw','E3 Rehab Exercise Library','看双臂的 Y 形角度和拇指朝向']],
+  ['Dumbbell Bench Press',['AduT4Eq-iP0','PureGym','看手腕和手肘如何上下对齐']],
+  ['Lying Triceps Extension',['bB2fIaQOV-w','The Human Movement Institute','看屈肘时哑铃在头部两侧的路线']],
+  ['Kettlebell Goblet Box Squat',['eAXi5uuQiLk','Fitness Lab','看壶铃的位置和轻触凳面的深度']],
+  ['Dumbbell Hip Thrust',['ETnhBWeWK74','PureGym','看上背如何靠凳，髋部如何升降']],
+  ['Side Lying Hip Abduction',['ouhts0tCi0k','Catalyst Physical Therapy','看抬腿时骨盆和脚尖的朝向']],
+  ['Bird Dog',['j-gYjF_ZROU','React Physical Therapy','看对侧手脚伸展时骨盆的位置']],
+  ['Supported Split Squat',['6bwbXeIkUaU','Woven','看扶稳后身体如何垂直下蹲']],
+  ['Supported Standing Hip Abduction',['2dFiXW0xOVo','Physical Therapy First','看扶稳后抬腿时躯干的位置']],
+  ['下巴回收',['zBYpkBratE0','Evolve Physical Therapy','看侧面，注意下巴向后收的幅度']],
+  ['靠墙滑手',['Axw6kLy08Cg','Giacomo Bellotti','看前臂沿墙向上滑动的路线']],
+  ['门框胸肌拉伸',['0D4K0GglLNM','PhysioEdge Physical Therapy & Sports Performance','看单侧手臂扶门框的位置']],
+  ['坐姿胸椎活动',['XFwITLlETTQ','VTS Performance','看上背部怎样靠着椅背伸展']],
+  ['髋屈肌温和拉伸',['F55tzqJggAY','Cara Giusti, PT, DPT','看半跪姿下髋部和躯干的位置']],
+]);
+formVideos.set('Floor Dumbbell Glute Bridge',formVideos.get('Dumbbell Glute Bridge'));

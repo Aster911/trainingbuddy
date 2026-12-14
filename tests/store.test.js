@@ -656,19 +656,19 @@ test('[new] B4 the help text explains that separate copies of the app do not sha
 
 const source = name => fs.readFileSync(path.join(h.ROOT, name), 'utf8');
 
-test('[new] VERSION index.html and sw.js are stamped 5.0.1', () => {
+test('[new] VERSION index.html and sw.js are stamped 5.1.0', () => {
   const html = source('index.html');
   const stamps = [...html.matchAll(/\?v=([0-9][0-9.]*)/g)].map(m => m[1]);
-  assert.deepEqual(stamps, Array(9).fill('5.0.1'), 'nine ?v=5.0.1 URLs in index.html and no other version');
-  assert.doesNotMatch(html, /5\.0\.0/);
+  assert.deepEqual(stamps, Array(9).fill('5.1.0'), 'nine ?v=5.1.0 URLs in index.html and no other version');
+  assert.doesNotMatch(html, /5\.0\.[01]/);
   const sw = source('sw.js');
-  assert.match(sw, /version\s*=\s*['"]5\.0\.1['"]/, "sw.js has version='5.0.1'");
+  assert.match(sw, /version\s*=\s*['"]5\.1\.0['"]/, "sw.js has version='5.1.0'");
 });
 
-test('[new] VERSION the me page shows V5.0.1', async () => {
+test('[new] VERSION the me page shows V5.1.0', async () => {
   await withApp({ seed: CURRENT }, async ({ page, errors }) => {
     await h.act(page, 'me');
-    assert.match(await h.text(page), /V5\.0\.1/);
+    assert.match(await h.text(page), /V5\.1\.0/);
     assert.deepEqual(errors, []);
   });
 });

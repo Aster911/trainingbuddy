@@ -3,14 +3,34 @@ function me() {
   const w=weekOn(today()),a=phase(w);
   return pair('<h1>我的</h1>',brand(),'pageTitle')+
     hero(pair('<b>12 周训练计划</b>',button('周期设置','cycle'))+`<h2>第 ${w} 周 <small>${a[0]}</small></h2>`+bar(w,12))+
-    section('训练与日常')+card(row('train','动作教学',allExercises.length+' 个动作 · 离线要领','library')+
+    section('训练与日常')+card(row('train','动作教学',allExercises.length+' 个动作 · 视频示范与离线要领','library')+
       row('wave','游泳与换气','蛙泳与自由泳','swim','blue')+row('heart','饮食参考','三餐与训练加餐','food','gold'),'rows')+
     section('训练数据',icon('lock',14)+' 仅存本机')+card(row('cal','训练历史','查看训练、体态与恢复记录','history')+row('lock','本地备份','导出 JSON、预览导入和恢复','backup'),'rows')+
-    `<p class="meta centered">Aster Training · V5.0.1 · <span id="offline">${esc(offline)}</span></p>`+
+    `<p class="meta centered">Aster Training · V5.1.0 · <span id="offline">${esc(offline)}</span></p>`+
     `<details class="card"><summary>使用说明与参考资料</summary><p>用 Safari 打开原网址，轻点分享，选择「添加到主屏幕」。首次联网打开后，看到「离线已就绪」再断网使用。</p><p>主屏幕应用和 Safari 的记录互不相通。如果已经在 Safari 里记过训练，添加到主屏幕前先在「本地备份」导出，再到主屏幕应用里导入。</p><p>应用不上传训练记录。数据仅在当前浏览器和网址下可用，清除网站数据或更换设备前请导出备份。外部参考资料需要联网。</p><p>加重提醒采用保守的应用规则，不代表医疗许可。先考虑当天状态，只看最近四周内的同动作记录（另一个训练日里组数或次数范围不同的同名动作分开比较）：最近两次都按今天的目标完成、同重达到次数上限且每组 RIR 至少 3 时，才会提示小幅尝试；减量日和组数刚变过之前的记录不算达标。超过一天没有结束的训练按已结束计算。旧记录缺少训练目标时不推断。当天腰痛加重或评分达到 7 分时，应用会暂停进阶提示。此分数是提醒设置，不是诊断标准。</p>${external('ACSM · 力量训练一般原则','https://acsm.org/resistance-training-guidelines-update-2026/')}${external('NHS · 腰痛警示','https://www.nhs.uk/conditions/back-pain/')}</details>`;
 }
 function resources() {
-  return back()+head('动作教学','离线可看')+card(allExercises.map((e,i)=>row('train',e[0],guides.get(e[1]).primary+' · '+e[1],'guide '+i)).join(''),'rows');
+  return back()+head('动作教学','视频需联网 · 要领可离线')+card(allExercises.map((e,i)=>row(formVideos.has(e[1])?'play':'train',e[0],guides.get(e[1]).primary+' · '+e[1],'guide '+i)).join(''),'rows');
+}
+function lessonVideo(title,key) {
+  const clip=formVideos.get(key);
+  if(!clip)return '';
+  const [videoId,channel,cue]=clip;
+  const label=title+'视频示范';
+  return `<section class="lesson" id="lesson" data-video="${videoId}" aria-label="${esc(label)}">
+    ${button(`<span class="lessonPlay">${icon('play',24)}</span><span class="grow"><b>播放动作示范</b><small>YouTube · 点按后联网</small></span>
+      <span class="grow offlineHint"><b>当前离线</b><small>联网后可播放 · 下方文字仍可看</small></span>${flower}`,
+      'playVideo','lessonCover',navigator.onLine===false?'disabled':'')}
+    <div class="lessonScreen" hidden></div>
+    <div class="lessonInfo">
+      <b>${esc(cue)}</b>
+      <div class="lessonActions">
+        <small>${esc(channel)}</small>
+        ${external('在 YouTube 打开','https://www.youtube.com/watch?v='+videoId)}
+        ${button(icon('close',16)+'收起','closeVideo')}
+      </div>
+    </div>
+  </section>`;
 }
 function tutorial() {
   const e=allExercises[ui.index],g=guides.get(e[1]);
@@ -18,17 +38,33 @@ function tutorial() {
   if(g.mayo)sources.push(external('Mayo Clinic · 视频示范','https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/'+g.mayo));
   if(g.ace)sources.push(external('ACE · '+(g.ace.startsWith('49/')?'自重基础版':e[1]==='Biceps Curl'?'坐姿示范':'图文示范'),'https://www.acefitness.org/resources/everyone/exercise-library/'+g.ace));
   if(e[1]==='Bird Dog')sources.push(external('AAOS · 鸟狗式图解（第 6 项）','https://orthoinfo.aaos.org/en/recovery/spine-conditioning-program/'));
-  return pair(back(),'<span class="pill">动作教学</span>')+head(e[0])+`<small>${e[1]}</small><p><span class="pill">${g.primary}</span>　<small>辅助 · ${g.secondary}</small></p>`+
+  return pair(back(),'<span class="pill">动作教学</span>')+
+    `<h1 class="lessonTitle">${e[0]}</h1><small lang="en">${e[1]}</small><div class="lessonMuscles"><span class="pill">${g.primary}</span><small>辅助 · ${g.secondary}</small></div>`+
+    lessonVideo(e[0],e[1])+
     card([['准备',g.setup],['动作',g.move],['留意代偿',e[5]]].map(([t,v],i)=>`<div class="stepRow"><span>${i+1}</span><div><b>${t}</b><p>${v}</p></div></div>`).join(''))+
     notice('保持自然呼吸。如果疼痛加重，停止这个动作。')+
-    (sources.length?card('<small>英文示范 · 点开后联网</small>'+sources.join('')):'')+
+    (sources.length?card('<small>更多参考 · 点开后联网</small>'+sources.join('')):'')+
     button('返回','back','wide secondary');
+}
+function postureTutorial() {
+  const [title,description]=posture[ui.index];
+  return back('返回打卡')+head(title)+lessonVideo(title,title)+card(description)+
+    notice('保持自然呼吸。如果疼痛加重，停止这个动作。');
+}
+function postureTask([title,description],i,d) {
+  const links=formVideos.has(title)?button(icon('play',16)+'示范','postureGuide '+i,'pill',`aria-label="看${title}示范"`):'';
+  const choicesForCore=title==='鸟狗式或死虫式'?
+    `<div class="coreVideos">${['Bird Dog','Dead Bug'].map(name=>{
+      const index=byName(name);
+      return button(icon('play',16)+allExercises[index][0],'guide '+index,'pill');
+    }).join('')}</div>`:'';
+  return `<div class="task"><label><input type="checkbox" data-field="posture" data-j="${i}" ${state.posture[d]?.[i]?'checked':''}><span><b>${title}</b><small>${description}</small></span></label>${links}${choicesForCore}</div>`;
 }
 function posturePage(){
   const d=today(),n=postureCount(d);
   return back()+head('体态与久坐',md(d))+
     (paused(d)?safety(d):hero(pair('<div><b>今日打卡</b><h2>'+n+' / 7 项</h2></div>',ring(n,7,'已完成'))))+
-    card(posture.map(([n,t],i)=>`<label class="task"><input type="checkbox" data-field="posture" data-j="${i}" ${state.posture[d]?.[i]?'checked':''}><span><b>${n}</b><small>${t}</small></span></label>`).join(''))+
+    card(posture.map((item,i)=>postureTask(item,i,d)).join(''))+
     card(painPicker(d)+'<small>0 表示不疼，10 表示非常疼。未记录的日期会留空。</small>')+
     notice('在舒适范围内活动，分散到一天里完成即可。休息时可以换姿势，无需一直挺胸。')+button('回到今天','home','secondary wide');
 }

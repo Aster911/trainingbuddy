@@ -173,6 +173,30 @@ fieldset:last-child{margin:0}
 .answers .bad{background:#f8e9da;color:#853f27;border-color:#b26b41}
 .line,.task,.stepRow{padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
 .task,.stepRow{justify-content:flex-start}
+.task{flex-wrap:wrap}
+.task label{display:flex;align-items:center;gap:10px;min-height:44px;flex:1;min-width:0}
+.task .pill,.movement .pill{flex-shrink:0}
+.coreVideos{display:flex;gap:8px;flex-wrap:wrap;width:100%;padding-left:38px}
+.lessonTitle{margin:12px 0 4px}
+.lessonMuscles{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:12px 0}
+.lesson{border-radius:var(--radius);overflow:hidden;background:white;box-shadow:0 2px 8px #1832240b;margin:16px 0}
+.lessonCover{position:relative;isolation:isolate;overflow:hidden;width:100%;min-height:116px;padding:20px;gap:16px;color:white;background:linear-gradient(115deg,#103e30,#286348)}
+.lessonCover .petals{z-index:-1;width:180px;height:180px;right:-48px;top:52%;opacity:.4}
+.lessonCover:focus-visible{outline-offset:-4px}
+.lessonCover b{font-size:19px}
+.lessonCover small{margin-top:5px;color:#dcecdf}
+.lessonPlay{flex:none;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:var(--lime);color:var(--green)}
+.lessonPlay svg{fill:currentColor;margin-left:3px}
+.lessonCover:disabled{opacity:1;background:var(--sage)}
+.lessonCover:enabled .offlineHint,.lessonCover:disabled .grow:not(.offlineHint){display:none}
+.lessonScreen iframe{display:block;width:100%;aspect-ratio:16/9;min-height:204px;border:0;background:#10281f}
+.lessonInfo{padding:13px 17px 14px;font-size:15px}
+.lessonActions{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:0 12px;margin:3px 0 -8px}
+.lessonActions small{flex:1;min-width:90px;font-size:13px}
+.lessonActions a{gap:6px}
+.lessonScreen[hidden]+.lessonInfo button,.lessonCover:disabled~.lessonInfo a{display:none}
+.lessonScreen:not([hidden])+.lessonInfo small{flex-basis:100%}
+.lessonCover:disabled~.lessonInfo .lessonActions{margin-bottom:0}
 .stepRow{align-items:flex-start}
 .stepRow>span{display:grid;place-items:center;flex:none;width:29px;height:29px;border-radius:50%;background:#d9eadd;color:var(--green);font-weight:600}
 .stepRow p{margin:5px 0 0;color:var(--mid)}

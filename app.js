@@ -9,7 +9,7 @@ let state=db.data,ui={page:'home'},trail=[],offline=demo?'临时试用':'检查�
 let retick=null;
 const pages={home,work,check:checkPage,picker,cal:calendarPage,stats:statsPage,me,posture:posturePage,
   cycle:cyclePage,food:foodPage,swim:swimPage,backup:backupPage,preview:previewPage,library:resources,
-  guide:tutorial,history:historyPage,detail};
+  guide:tutorial,postureGuide:postureTutorial,history:historyPage,detail};
 // While a field has focus the iPhone keyboard covers the bottom of the page, so show the toast at the top of the visible area.
 function placeToast(){
   const el=$('toast'),vv=window.visualViewport;
@@ -85,6 +85,31 @@ function preview(raw,filename){
   try {const data=readData(raw);go('preview',{data,filename})}
   catch{toast('备份格式不兼容，现有记录未更改。')}
 }
+// Only an explicit play request creates a third-party frame. Keep the player out
+// of UI history and storage, so returning to the guide never starts a video.
+function setLessonPlayback(play,moveFocus=false) {
+  const panel=$('lesson');
+  if(!panel)return;
+  const cover=panel.querySelector('.lessonCover'),stage=panel.querySelector('.lessonScreen');
+  cover.disabled=navigator.onLine===false;
+  const playing=play&&!cover.disabled;
+  cover.hidden=playing;
+  stage.hidden=!playing;
+  stage.replaceChildren();
+  if(playing){
+    const frame=document.createElement('iframe');
+    frame.title=panel.getAttribute('aria-label');
+    frame.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';
+    frame.allowFullscreen=true;
+    // YouTube needs the embedding origin, never the page path or query.
+    frame.referrerPolicy='strict-origin';
+    frame.src='https://www.youtube-nocookie.com/embed/'+panel.dataset.video+'?playsinline=1&autoplay=1&rel=0';
+    stage.append(frame);
+    if(moveFocus)frame.focus({preventScroll:true});
+  }else if(moveFocus)cover.focus({preventScroll:true});
+}
+window.addEventListener('offline',()=>setLessonPlayback(false));
+window.addEventListener('online',()=>setLessonPlayback(false));
 function dispatch(cmd) {
   const [a,p,q]=cmd.split(' '),d=today(),id=keyOf(ui.date,ui.day);
   switch(a) {
@@ -116,6 +141,8 @@ function dispatch(cmd) {
     case 'move':ui.mode='focus';ui.i=+p;render(true);break;
     case 'swap':swap(+p);break;
     case 'guide':go('guide',{index:+p});break;
+    case 'postureGuide':go('postureGuide',{index:+p});break;
+    case 'playVideo':case 'closeVideo':setLessonPlayback(a==='playVideo',true);break;
     case 'answer':{
       const v=dims[p][q];
       if(write(x=>{const r=x.recovery[d]??={};r[p]=r[p]===v?'':v})){

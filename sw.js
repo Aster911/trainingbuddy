@@ -1,5 +1,5 @@
 'use strict';
-const prefix='aster-training-pwa-',version='5.0.1',cacheName=prefix+'v'+version;
+const prefix='aster-training-pwa-',version='5.1.0',cacheName=prefix+'v'+version;
 const path=s=>new URL(s,self.registration.scope).href;
 const files=['index.html','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png',
   ...['style.css','plan.js','guides.js','model.js','ui.js','training.js','stats.js','pages.js','app.js'].map(x=>x+'?v='+version)].map(path);
