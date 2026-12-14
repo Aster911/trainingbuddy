@@ -707,3 +707,38 @@ test('[new] B3 but it stays open when the accepted unticked set was changed in t
     assert.deepEqual(await footer(page), UNSAVED);
   });
 });
+
+test('[keep] B3 changing the numbers of an accepted unticked set reopens the finished session', async () => {
+  await withApp({ seed: acceptedSeed() }, async ({ page }) => {
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    await page.locator('#reps-1').press('End');
+    await page.locator('#reps-1').press('Backspace'); // 10 -> 1
+    assert.equal((await sessionOf(page, ID)).finished, false, 'the unticked set no longer says what was accepted');
+    await page.locator('#reps-1').pressSequentially('5'); // 15
+    const s = await sessionOf(page, ID);
+    assert.deepEqual(pick(s.sets['0_1'], 'reps', 'done'), { reps: '15', done: false });
+    assert.equal(s.finished, false);
+    assert.deepEqual(await footer(page), UNSAVED);
+  });
+});
+
+test('[new] B3 a session that finished again by itself reopens when its unticked set is changed afterwards', async () => {
+  await withApp({ seed: acceptedSeed() }, async ({ page }) => {
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    await h.act(page, 'tick 0'); // open: no ticked set
+    await (await emptyReps(page, 1, 2)).pressSequentially('15'); // the accepted 10 now says 15
+    await h.act(page, 'tick 0');
+    assert.equal((await sessionOf(page, ID)).finished, false, 'the changed set was never accepted');
+    await page.locator('#reps-1').press('End');
+    await page.locator('#reps-1').press('Backspace'); // 15 -> 1
+    await page.locator('#reps-1').pressSequentially('0'); // 10: back to what was accepted
+    assert.equal((await sessionOf(page, ID)).finished, true, 'finished again by itself');
+    await page.locator('#reps-1').pressSequentially('0'); // 100
+    const s = await sessionOf(page, ID);
+    assert.deepEqual(pick(s.sets['0_1'], 'reps', 'done'), { reps: '100', done: false });
+    assert.equal(s.finished, false, 'changed again: open, the footer will ask');
+    assert.deepEqual(await footer(page), UNSAVED);
+  });
+});

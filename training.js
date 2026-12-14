@@ -104,13 +104,13 @@ function writeSession(change) {
     s.cursor=ui.i;
     const before=draftList(s),finished=!!s.finished;
     change(s,x);
-    // A finished session is open again when a set is newly filled in but not ticked, or when its last ticked set is
-    // gone: home offers to continue it (also the next day) and its footer asks before finishing. During the same
+    // A finished session is open again when an unticked set with reps is new or has other numbers than before, or
+    // when its last ticked set is gone: home offers to continue it (also the next day) and its footer asks. During the same
     // visit it is finished again by itself once a ticked set exists and no unticked set is left other than those it
     // was finished with, unchanged. Nothing else finishes a session without the footer button, and correcting
     // numbers alone never reopens one.
     const now=draftList(s);
-    if(finished&&now.length>before.length)s.finished=false;
+    if(finished&&now.some(v=>!before.includes(v)))s.finished=false;
     if(finished&&!s.finished)kept=before;
     else if(kept&&!s.finished&&doneOf(s)&&now.every(v=>kept.includes(v)))s.finished=true;
     if(s.finished)kept=null;
