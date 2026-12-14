@@ -94,14 +94,23 @@ const overnight=d=>ui.page==='work'&&ui.opened===d&&diff(today(),d)===1&&new Dat
 const gateDay=d=>overnight(d)&&readiness(today())==='missing'?d:today();
 function writeSession(change) {
   const {date:d,day}=ui,id=keyOf(d,day),items=exercises(d,day);
-  return write(x=>{
+  let reopened=ui.reopened===id;
+  const ok=write(x=>{
     const s=x.sessions[id]??={date:d,day,sets:{},finished:false};
     const legacy=!s.plan&&!!isSet(s);
     s.plan={...snapshot(d,day,items),legacy:!!(legacy||s.plan?.legacy)};
     x.day=day;x.selectedDate=d;
     s.cursor=ui.i;
+    const pending=draftsOf(s),finished=!!s.finished;
     change(s,x);
+    // A set that is newly filled in but not ticked is unfinished business: a finished session is open again (home
+    // offers to continue it, also the next day) and its footer asks before finishing. Once nothing is pending any
+    // more during the same visit, it is finished again by itself. Correcting numbers alone never reopens it.
+    if(finished&&draftsOf(s)>pending){s.finished=false;reopened=true}
+    else if(reopened&&!s.finished&&!draftsOf(s)&&doneOf(s)){s.finished=true;reopened=false}
   });
+  if(ok)ui.reopened=reopened?id:null;
+  return ok;
 }
 function swap(i) {
   const {date:d,day}=ui;
@@ -171,7 +180,8 @@ function work() {
   const first=it.visible.find(k=>k<it.count&&!done(s?.sets[slot(it.i,k)]));
   const next=items.slice(j+1).concat(items.slice(0,j)).find(a=>a.complete<a.count);
   const idNext=next?.i;
-  const w=s?.plan?.week||weekOn(d),history=historyFor(e,d),prior=(history.find(sameTarget(e,w))||history[0])?.sets.at(-1),tip=recommend(it,d,history,w);
+  // 上次: the newest session that showed this target; failing that the newest with this rep range, then any.
+  const history=historyFor(e,d),prior=(history.find(sameTarget(e,it.count,d))||history.find(sameRange(e))||history[0])?.sets.at(-1),tip=recommend(it,d,history);
   const listed=mode==='list',logOnly=hold||missing;
   const report=()=>{
     if(hold)return safety(paused(today())?today():d)+button('仅补记 · 查看恢复检查','check','wide secondary');
@@ -180,10 +190,8 @@ function work() {
     return '';
   };
   const counter=hold||missing?'':timerBox(id);
-  // A finished session with filled-in but unticked sets goes through the finish question again.
-  const saved=!!s?.finished&&!draftsOf(s);
   const footer=`<details class="card" id="worknote"><summary>训练备注与腰背感受</summary><textarea data-field="note" rows="3" aria-label="训练备注" placeholder="记下器械档位、腰背感受或动作调整">${esc(s?.note)}</textarea></details>`+
-    button(saved?'查看已保存记录':groups?'结束并保存本次训练':'先返回，记录自动保存',saved?'detail '+id:groups?'finish':'home','secondary wide finishAction');
+    button(s?.finished?'查看已保存记录':groups?'结束并保存本次训练':'先返回，记录自动保存',s?.finished?'detail '+id:groups?'finish':'home','secondary wide finishAction');
   let html=pair(back(labelDay(day),'home'),segments([['专注','focus'],['列表','list']],mode),'worktop')+
     (d!==today()?notice('跨日训练 · 本次仍记在 '+md(d)+'。'+button('回到今天','home')):'')+report();
   if(listed)return html+section('整套训练',groups+' / '+total+' 组')+counter+pair(logOnly?'<small>仅补记已完成的动作。</small>':'<small>器械被占用时，可以先练其他动作。</small>',button('换训练日','picker'))+

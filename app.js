@@ -238,9 +238,15 @@ $('restore').addEventListener('change',async ev=>{
   try{if(f.size>12000000)throw Error();preview(await f.text(),f.name)}
   catch{toast('文件太大或读取失败，当前记录未更改。')}
 });
-// issue() runs whatever the check says, so a warning also goes away once storage matches this page again.
-window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){db.check();issue()}});
-function refresh(){db.check();issue();rollover();updateTimer();holdScreen()}
+// Look at storage again and update the warning. A page that was paused and may save again is redrawn from the
+// stored records, because fields edited under the warning show values that were never saved.
+function recheck(){
+  const was=!!db.error;
+  db.check();
+  if(was&&!db.error&&state)render();else issue();
+}
+window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)recheck()});
+function refresh(){recheck();rollover();updateTimer();holdScreen()}
 window.addEventListener('pageshow',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 setInterval(()=>{if(!document.hidden){updateTimer();rollover()}},500);

@@ -7,7 +7,7 @@ function me() {
       row('wave','游泳与换气','蛙泳与自由泳','swim','blue')+row('heart','饮食参考','三餐与训练加餐','food','gold'),'rows')+
     section('训练数据',icon('lock',14)+' 仅存本机')+card(row('cal','训练历史','查看训练、体态与恢复记录','history')+row('lock','本地备份','导出 JSON、预览导入和恢复','backup'),'rows')+
     `<p class="meta centered">Aster Training · V5.0.1 · <span id="offline">${esc(offline)}</span></p>`+
-    `<details class="card"><summary>使用说明与参考资料</summary><p>用 Safari 打开原网址，轻点分享，选择「添加到主屏幕」。首次联网打开后，看到「离线已就绪」再断网使用。</p><p>主屏幕应用和 Safari 的记录互不相通。如果已经在 Safari 里记过训练，添加到主屏幕前先在「本地备份」导出，再到主屏幕应用里导入。</p><p>应用不上传训练记录。数据仅在当前浏览器和网址下可用，清除网站数据或更换设备前请导出备份。外部参考资料需要联网。</p><p>加重提醒采用保守的应用规则，不代表医疗许可。先考虑当天状态，只比较目标相同（同样的组数和次数范围）的同动作记录：最近两次都按目标完成、同重达到次数上限且每组 RIR 至少 3 时，才会提示小幅尝试。超过一天没有结束的训练按已结束计算。旧记录缺少训练目标时不推断。当天腰痛加重或评分达到 7 分时，应用会暂停进阶提示。此分数是提醒设置，不是诊断标准。</p>${external('ACSM · 力量训练一般原则','https://acsm.org/resistance-training-guidelines-update-2026/')}${external('NHS · 腰痛警示','https://www.nhs.uk/conditions/back-pain/')}</details>`;
+    `<details class="card"><summary>使用说明与参考资料</summary><p>用 Safari 打开原网址，轻点分享，选择「添加到主屏幕」。首次联网打开后，看到「离线已就绪」再断网使用。</p><p>主屏幕应用和 Safari 的记录互不相通。如果已经在 Safari 里记过训练，添加到主屏幕前先在「本地备份」导出，再到主屏幕应用里导入。</p><p>应用不上传训练记录。数据仅在当前浏览器和网址下可用，清除网站数据或更换设备前请导出备份。外部参考资料需要联网。</p><p>加重提醒采用保守的应用规则，不代表医疗许可。先考虑当天状态，只比较最近四周内目标相同（同样的组数和次数范围）的同动作记录：最近两次都按目标完成、同重达到次数上限且每组 RIR 至少 3 时，才会提示小幅尝试。超过一天没有结束的训练按已结束计算。旧记录缺少训练目标时不推断。当天腰痛加重或评分达到 7 分时，应用会暂停进阶提示。此分数是提醒设置，不是诊断标准。</p>${external('ACSM · 力量训练一般原则','https://acsm.org/resistance-training-guidelines-update-2026/')}${external('NHS · 腰痛警示','https://www.nhs.uk/conditions/back-pain/')}</details>`;
 }
 function resources() {
   return back()+head('动作教学','离线可看')+card(allExercises.map((e,i)=>row('train',e[0],guides.get(e[1]).primary+' · '+e[1],'guide '+i)).join(''),'rows');

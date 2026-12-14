@@ -86,7 +86,7 @@ function readData(raw) {
 // A diary nobody has written into yet: exactly what a first launch stores, whatever its start date.
 const untouched=t=>{try{return JSON.stringify({...JSON.parse(t),startDate:''})===JSON.stringify({...blank(),startDate:'',schema:5})}catch{return false}};
 function createStore(storage) {
-  let raw=null, data, error='', stale=false, gone=false, behind=false;
+  let raw=null, data, error='', stale=false, gone=false, behind=false, wiped=false;
   try {
     raw=storage.getItem(KEY);
     data=raw===null?{...blank(),startDate:today()}:readData(raw);
@@ -101,13 +101,15 @@ function createStore(storage) {
     try {
       const now=storage.getItem(KEY);
       if(now!==raw) {
-        // A page that had already been told it is behind stays marked, so it cannot later claim the last copy.
-        behind||=stale&&!gone;
-        stale=true;
         // No code path removes KEY, so a missing key means the site data was cleared under this page. The empty
         // diary that a page opened afterwards has stored counts as missing too, until something is written into it.
         gone=raw!==null&&(now===null||(untouched(now)&&!untouched(raw)));
-      } else stale=gone=behind=false; // storage holds this page's own text again: nothing left to protect
+        // Another page saved over these records while they were still in storage: this copy is the older one, and
+        // the page must not claim the last copy later. Whatever gets stored after a wipe says nothing about that.
+        if(!gone&&!wiped)behind=true;
+        if(gone)wiped=true;
+        stale=true;
+      } else stale=gone=behind=wiped=false; // storage holds this page's own text again: nothing left to protect
     }catch{error='无法读取本机存储。'}
     return !stale&&!error;
   }
@@ -117,7 +119,7 @@ function createStore(storage) {
     try {
       const now=storage.getItem(KEY);
       if(!gone||(now!==null&&!untouched(now)))return false;
-      copy(KEY,raw);stale=gone=behind=false;return true;
+      copy(KEY,raw);stale=gone=behind=wiped=false;return true;
     } catch { return false }
   }
   function commit(next,importing=false) {
@@ -225,9 +227,15 @@ const newest=(a,b)=>b.date.localeCompare(a.date)||b.day-a.day;
 const sessions=()=>values(state.sessions).sort(newest);
 // A session older than yesterday can no longer be reopened, so it counts as finished.
 const closed=s=>!!s.finished||diff(today(),s.date)>1;
-// Same target: the rep range, and the set count prescribed in the week of each session (w is the week of the one
-// being logged). A day that reuses an exercise with another target is compared separately.
-const sameTarget=(e,w)=>h=>{const x=exercise(h.s.day,h.i);return x[3]===e[3]&&planned(x,h.s.plan?.week||weekOn(h.s.date))===planned(e,w)};
+// An earlier session counts for the session of date d when its page showed the same target (the rep range, and the
+// number of sets stored with that session) within the last four weeks. Another day's different target, the other set
+// count before or after week 6, and a cycle from months ago are thereby compared separately. A record without a
+// stored target stays in: it can never qualify, so it only holds the hint back.
+const sameRange=e=>h=>exercise(h.s.day,h.i)[3]===e[3];
+const sameTarget=(e,count,d)=>h=>{
+  const t=h.s.plan?.targets[h.i];
+  return sameRange(e)(h)&&(!t||t.count===count)&&diff(d,h.s.date)<=28;
+};
 function historyFor(e,before='9999-12-31') {
   return sessions().filter(s=>s.date<before).flatMap(s=>{
     const i=plans[s.day].items.findIndex(x=>e[1]===x[1]);
@@ -235,14 +243,14 @@ function historyFor(e,before='9999-12-31') {
     return sets.length?[{s,i,sets}]:[];
   });
 }
-function recommend(item,d,hist,w) {
+function recommend(item,d,hist) {
   const {e,count}=item;
   if(readiness(today())!=='ok'||readiness(d)!=='ok'||today()!==d)return '';
   if(body(e)||e[3].includes('秒'))return '保持稳定和自然呼吸，动作变形就提前结束。';
   if(!hist.length)return '从轻负重开始，每组保留 2 至 4 次余力。';
   // Require two comparable sessions. V4 targets cannot be reconstructed reliably.
   const steady='先稳住动作和次数，保留余力，避免耸肩或借腰发力。';
-  const same=hist.filter(sameTarget(e,w));
+  const same=hist.filter(sameTarget(e,count,d));
   if(!same.length)return steady;
   const lastTwo=same.slice(0,2),weight=+same[0].sets[0].weight;
   const qualifies=({s,i,sets})=>{
