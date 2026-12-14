@@ -115,16 +115,20 @@ test('[new] A2a changing weight, reps or RIR of a done set keeps a finished sess
   });
 });
 
-test('[new] A2a un-ticking one of several done sets keeps a finished session finished', async () => {
+test('[new] A2a un-ticking a set of a finished session and ticking it again leaves the session finished', async () => {
   const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3), '0_1': h.set(40, 12, 3) }));
   await withApp({ seed }, async ({ page }) => {
     await reopen(page, ID);
     await showExercise(page, 0);
     await h.act(page, 'tick 1');
-    const s = await sessionOf(page, ID);
+    let s = await sessionOf(page, ID);
     assert.equal(s.sets['0_1'].done, false, 'set 2 was un-ticked');
     assert.equal(s.sets['0_0'].done, true, 'set 1 is still done');
-    assert.equal(s.finished, true, 'one done set remains, so the session stays finished');
+    assert.equal(s.finished, false, 'a filled-in set without a tick is pending, so the session is open');
+    await h.act(page, 'tick 1');
+    s = await sessionOf(page, ID);
+    assert.equal(s.sets['0_1'].done, true, 'set 2 is ticked again');
+    assert.equal(s.finished, true, 'nothing is pending any more: finished again without tapping finish');
   });
 });
 
@@ -374,7 +378,7 @@ test('[keep] B3 a row with only a weight (no reps) does not trigger the dialog',
 });
 
 // ---- B3 x A2: drafts in a session that is already finished ----------------------------------------
-// A2 keeps an edited session finished, so the footer has to send it through the finish question again.
+// A set that is filled in but not ticked reopens a finished session, so it goes through the finish question again.
 const SAVED = { act: 'detail ' + ID, label: '查看已保存记录' }, UNSAVED = { act: 'finish', label: '结束并保存本次训练' };
 const footer = async page => {
   const b = page.locator('button.finishAction');
@@ -390,14 +394,16 @@ test('[new] B3 a finished session with a newly filled, unticked set asks again; 
     assert.deepEqual(await footer(page), SAVED, 'nothing pending in a finished session');
     await page.fill('#weight-1', '40');
     await page.fill('#reps-1', '12'); // filled, not ticked
-    assert.equal((await sessionOf(page, ID)).finished, true, 'editing does not reopen the session');
+    assert.equal((await sessionOf(page, ID)).finished, false, 'the pending set reopens the session');
     assert.deepEqual(await footer(page), UNSAVED, 'the footer offers to finish again while a draft is pending');
     await page.locator('button.finishAction').click();
     assert.equal(dialogs.length, 1, 'finish must open one confirm dialog');
     assert.match(dialogs[0].message, /没有勾选/);
     assert.equal(await h.has(page, 'finish'), true, 'cancelled: still on the work page');
     await h.act(page, 'tick 1');
-    assert.equal((await sessionOf(page, ID)).sets['0_1'].done, true, 'set 2 is ticked now');
+    const s = await sessionOf(page, ID);
+    assert.equal(s.sets['0_1'].done, true, 'set 2 is ticked now');
+    assert.equal(s.finished, true, 'finished again once nothing is pending');
     assert.deepEqual(await footer(page), SAVED, 'no draft left');
   });
 });
@@ -409,7 +415,7 @@ test('[new] B3 un-ticking a set of a finished session brings the question back; 
     await reopen(page, ID);
     await showExercise(page, 0);
     await h.act(page, 'tick 1'); // un-tick: the row keeps its numbers
-    assert.equal((await sessionOf(page, ID)).finished, true, 'one done set remains, so the session stays finished');
+    assert.equal((await sessionOf(page, ID)).finished, false, 'the un-ticked set is pending');
     assert.deepEqual(await footer(page), UNSAVED);
     await page.locator('button.finishAction').click();
     assert.equal(dialogs.length, 1, 'finish must open one confirm dialog');
@@ -460,5 +466,99 @@ test('[new] A3 from week 6 the same exercise with another set count on Day B is 
     assert.match(targets, /2 组 × 10–12/);
     assert.match(targets, /× 12 次/, '上次 is the last Day C session');
     assert.match(hint, /连续两次达标/);
+  });
+});
+
+// 5.0.0 reopened a finished session on any edit, so these two hold on 5.0.0 as well.
+test('[keep] B3 a finished session left by the back button with a new unticked set is open on home and offered the next day', async () => {
+  const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3) }));
+  let left;
+  await withApp({ seed }, async ({ page }) => {
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    await page.fill('#weight-1', '40');
+    await page.fill('#reps-1', '12'); // filled, not ticked
+    await h.act(page, 'home'); // the back button at the top of the work page
+    assert.match(await h.text(page), /今天/);
+    assert.equal(await h.has(page, 'begin 0'), true, 'home offers to continue the session');
+    assert.equal(await h.has(page, 'detail ' + ID), false, 'it is not presented as a saved record');
+    left = await h.raw(page);
+    assert.equal(JSON.parse(left).sessions[ID].finished, false);
+  });
+  await withApp({ seed: left, now: h.local('2026-03-03T09:00:00') }, async ({ page }) => {
+    assert.equal(await h.has(page, 'resume ' + ID), true, 'the next day home offers 继续昨天');
+  });
+});
+
+test('[new] B3 a finished session whose accepted draft is still there stays finished when another set is corrected', async () => {
+  const seed = todaySeed(session(D, 0, { '0_0': h.set(40, 12, 3), '0_1': h.set(40, 10, undefined, false) }));
+  await withApp({ seed }, async ({ page }) => {
+    const dialogs = answerDialogs(page, true);
+    await reopen(page, ID);
+    await showExercise(page, 0);
+    assert.deepEqual(await footer(page), SAVED, 'the draft was accepted when the session was finished');
+    await page.fill('#weight-0', '42.5');
+    await page.fill('#reps-0', '11');
+    const s = await sessionOf(page, ID);
+    assert.deepEqual(pick(s.sets['0_0'], 'weight', 'reps', 'done'), { weight: '42.5', reps: '11', done: true });
+    assert.equal(s.finished, true, 'no new pending set, so the session stays finished');
+    assert.deepEqual(await footer(page), SAVED);
+    assert.deepEqual(dialogs, []);
+  });
+});
+
+// ---- A3: the target a session showed, and how old it is -----------------------------------------------
+// A stored session of one exercise with an explicit shown set count (and optionally a reduced day).
+const shown = (date, day, i, name, range, list, { count = list.length, light = false, week = weekOf(date) } = {}) => ({ date, day, sets: sets(i, list),
+  finished: true, plan: { week, light, legacy: false, targets: { [i]: { name, count, range } } } });
+const recoveryFor = (today, list) => Object.fromEntries([...list.map(s => s.date), today].map(d => [d, h.okCheck()]));
+async function exercisePage(page, i, name) {
+  await h.act(page, 'work');
+  await showExercise(page, i);
+  assert.match(await h.text(page), new RegExp(name), 'the work page shows ' + name);
+  return { hint: (await page.locator('#app .notice').allInnerTexts()).join('\n'), targets: await page.locator('#app .targets').innerText() };
+}
+
+test('[keep] A3 after a new cycle starts, sessions from two months ago do not produce 连续两次达标', async () => {
+  // Leg press: on target with 2 sets in weeks 1-2, then 3 sets at 40 lb that fell short. A new cycle starts today.
+  const today = '2026-04-27', press = (date, list) => shown(date, 0, 0, 'Seated Leg Press', '10–12', list);
+  const list = [press('2026-03-02', [[25, 12, 3], [25, 12, 3]]), press('2026-03-09', [[25, 12, 3], [25, 12, 3]]),
+    press('2026-04-13', [[40, 10, 1], [40, 9, 0], [40, 8, 0]]), press('2026-04-20', [[40, 10, 1], [40, 9, 0], [40, 8, 0]])];
+  const seed = h.mkState({ startDate: today, sessions: byId(list), recovery: recoveryFor(today, list) });
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
+    assert.match(targets, /2 组 × 10–12/, 'week 1 of the new cycle is two sets again');
+    assert.match(targets, /40 lb × 8 次/, '上次 is last week, not two months ago');
+    assert.match(hint, /先稳住动作和次数/);
+    assert.doesNotMatch(hint, /连续两次达标/);
+  });
+});
+
+test('[keep] A3 a reduced Day B session that showed the same target and missed it holds the hint back on Day C', async () => {
+  // Week 8: Lying Triceps Extension is 2 sets on Day C (index 7) and 3 on Day B (index 9), 2 on a reduced day.
+  const today = '2026-04-24', name = 'Lying Triceps Extension';
+  const list = [shown('2026-04-10', 2, 7, name, '12–15', [[25, 15, 3], [25, 15, 3]]), shown('2026-04-17', 2, 7, name, '12–15', [[25, 15, 3], [25, 15, 3]]),
+    shown('2026-04-22', 1, 9, name, '12–15', [[25, 11, 1], [25, 10, 0]], { light: true })];
+  const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list), light: { '2026-04-22': true } });
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await exercisePage(page, 7, name);
+    assert.match(targets, /2 组 × 12–15/);
+    assert.match(targets, /× 10 次/, '上次 is Wednesday, which showed the same target');
+    assert.match(hint, /先稳住动作和次数/);
+    assert.doesNotMatch(hint, /连续两次达标/);
+  });
+});
+
+test('[new] A3 when the set count has just changed, 上次 still comes from the newest session with the same rep range', async () => {
+  // First Day A of week 6: Prone Leg Curl goes from 2 to 3 sets of 10–12. Day C does it at 12–15.
+  const today = '2026-04-06', a = (date, list) => shown(date, 0, 1, 'Prone Leg Curl', '10–12', list), c = (date, list) => shown(date, 2, 2, 'Prone Leg Curl', '12–15', list);
+  const list = [a('2026-03-23', [[35, 12, 3], [35, 11, 3]]), c('2026-03-27', [[25, 15, 3], [25, 15, 3]]),
+    a('2026-03-30', [[35, 12, 3], [35, 12, 3]]), c('2026-04-03', [[25, 15, 3], [25, 14, 3]])];
+  const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list) });
+  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    const { hint, targets } = await exercisePage(page, 1, 'Prone Leg Curl');
+    assert.match(targets, /3 组 × 10–12/);
+    assert.match(targets, /35 lb × 12 次/, 'last Monday, not Friday with the other rep range');
+    assert.doesNotMatch(hint, /连续两次达标/, 'no session has shown three sets yet');
   });
 });

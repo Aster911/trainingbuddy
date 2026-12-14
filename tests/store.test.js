@@ -360,6 +360,50 @@ test('[new] B1 a paused page resumes once storage holds its own text again', asy
   });
 });
 
+test('[new] B1 a page that resumes by itself shows the stored records again, not what was typed while it was paused', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, context, errors }) => {
+    await h.act(page, 'work');
+    await page.fill('#weight-0', '40');
+    await page.fill('#reps-0', '12');
+    await h.act(page, 'tick 0');
+    const saved = await h.raw(page);
+    assert.equal(JSON.parse(saved).sessions['2026-03-09_0'].sets['0_0'].reps, '12');
+    const other = await secondTab(context, errors);
+    await wipe(page);
+    await pageshow(other);
+    assert.match(await issueText(page), /已被清除/);
+    // Typed under the warning, so not saved.
+    await page.fill('#reps-0', '8');
+    await page.fill('#reps-1', '10');
+    assert.equal(await h.raw(page), null, 'nothing is saved while the warning is up');
+    await h.act(other, 'rewrite');
+    assert.equal(await h.raw(other), saved);
+    assert.equal(await settle(() => issueHidden(page), v => v === true, 50), true, 'the warning disappears on the paused page');
+    assert.equal(await page.locator('#reps-0').inputValue(), '12', 'set 1 shows what is stored');
+    assert.equal(await page.locator('#reps-1').inputValue(), '', 'set 2 shows what is stored');
+    assert.deepEqual(errors, []);
+  });
+});
+
+test('[new] B1 only a save seen before the wipe makes a page the older copy', async () => {
+  await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, errors }) => {
+    await wipe(page);
+    assert.match(await issueText(page), /最后一份/);
+    await setKey(page, OTHER); // a page opened after the wipe has been used
+    await pageshow(page);
+    assert.match(await issueText(page), /另一个页面已更新记录/);
+    await wipe(page); // cleared a second time
+    const warning = await issueText(page);
+    assert.match(warning, /已被清除/);
+    assert.match(warning, /最后一份/, 'this page still holds the records from before the first wipe');
+    assert.doesNotMatch(warning, /较早/);
+    assert.equal(await hasRewrite(page), true);
+    await h.act(page, 'rewrite');
+    assert.equal(await h.raw(page), LIVE);
+    assert.deepEqual(errors, []);
+  });
+});
+
 // ---------------------------------------------------------------- A6-backup (i) persistent storage
 
 // Replaces navigator.storage; counts calls on window.__st.
