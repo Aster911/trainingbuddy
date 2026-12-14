@@ -234,6 +234,21 @@ details.card{padding:9px 18px}
 .matrix{display:grid;grid-template-columns:5em repeat(7,1fr);align-items:center;text-align:center;margin:8px 0 16px;row-gap:9px;font-size:14px}
 .matrix span:nth-child(8n+1){text-align:left}
 .cell{justify-self:center;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;font-size:12px}
+.planLink{font-size:14px;gap:3px}
+.routineHero h2{margin-top:8px}
+.programChoice .segments{margin-bottom:9px}
+.prescription{min-height:66px;gap:14px}
+.ordinal{display:grid;place-items:center;flex:none;height:30px;width:30px;border-radius:50%;color:var(--green);background:var(--mint);font-weight:650}
+.prescription>svg{color:var(--sage);margin-right:5px}
+.prescription small,.move small{font-size:13px}
+.move small{margin-top:2px}
+.formCue{display:flex;align-items:flex-start;gap:8px;margin:-8px 2px 14px;color:var(--sage);font-size:14px;line-height:1.55}
+.formCue svg{margin-top:2px}
+.deskTasks .task label{align-items:flex-start}
+.deskTasks input{margin:1px 0}
+.deskTasks .task{gap:8px}
+.deskTasks small{font-size:13px}
+.deskTasks .coreVideos{padding-left:32px}
 @media(max-width:370px){
  :root{--pad:12px;--radius:18px}
  .brand b{font-size:8px;letter-spacing:.12em;margin-left:0}

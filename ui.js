@@ -60,6 +60,7 @@ function activeToday(d) {
   const open=sessions().filter(s=>s.date===d&&!s.finished&&isSet(s));
   return open.find(s=>s.day===state.day)||open[0];
 }
+const deskCount=d=>deskRoutine.filter(i=>state.posture[d]?.[i]).length;
 const postureCount=d=>values(state.posture[d]||{}).filter(Boolean).length;
 // Days since the last export (or since the first logged session when never exported) once training newer than
 // that export exists and a week has passed; otherwise 0. The date lives outside the records, under EXPORTED.
@@ -87,19 +88,24 @@ function home() {
     let info=next?next.e[0]+' · 第 '+(first+1)+' 组待完成':'计划组已完成';
     let label=s?.finished?'查看记录':isSet(s)?'继续训练':'开始训练';
     let act=s?.finished?'detail '+keyOf(d,a):'begin '+a;
-    if(!isSet(s))info='热身 5 至 8 分钟，按状态调整';
+    const gym=usesGym(d,a),optional=gym&&a===1&&!isSet(s);
+    if(!isSet(s))info=gym?'先走 5 分钟热身，每组留约 3 次余力':'热身 5 至 8 分钟，按状态调整';
+    if(optional){info='前两周练完腰背没有更痛，再加这一天';label='评估今天是否加练'}
     if(s?.finished)info='本次已结束 · 共完成 '+n+' 组';
     if(hold){info='暂缓训练，先查看恢复提示';label='查看恢复建议';act='check'}
-    lead=hero(pair(`<div><div class="eyebrow">${labelDay(a)} <em></em> ${inProgress?'进行中':'力量训练'}</div><h2>${hold?'先照顾好身体':titles[a]}</h2><p>${items.length} 个动作 · 计划 ${total} 组</p></div>`,ring(n,total))+`<div class="resume">${info}</div>`+primary(label,act,'lime'),'featured');
+    const overview=hold?'':`<p>${items.length} 个动作 · 计划 ${total} 组</p>`;
+    lead=hero(pair(`<div><div class="eyebrow">${labelDay(a)} <em></em> ${hold?'恢复优先':inProgress?'进行中':optional?'选练':gym?gymDays[a].duration:'力量训练'}</div><h2>${hold?'先照顾好身体':trainingTitle(d,a)}</h2>${overview}</div>`,hold?'':ring(n,total))+`<div class="resume">${info}</div>`+primary(label,act,'lime')+(optional&&!hold?button('今天休息或舒展肩背','posture','text wide'):''),'featured');
   }else{
     const type=hold?'check':p.kind==='swim'?'swim':p.kind==='cycle'?'cycle':'posture';
     lead=hero(`<div class="eyebrow">第 ${w} 周 <em></em> ${phase(w)[0]}</div><h2>${hold?'先照顾好身体':p.title}</h2><p>${hold?'今天优先休息，暂缓训练。':({swim:'轻松游泳 · 浅水区练习换气',cycle:'在「我的」中管理下一轮训练。',posture:'按身体感受选择活动，给自己恢复时间。'})[type]}</p>`+primary(({check:'查看恢复建议',swim:'查看游泳安排',cycle:'查看周期',posture:'体态打卡'})[type],type,'lime'));
   }
-  const n=postureCount(d),next=posture.findIndex((p,i)=>!state.posture[d]?.[i]),due=backupDue();
-  return pair(brand(),button(md(d)+' · '+dow(d),'cal','date'),'mast')+head('今天',p.kind==='cycle'?p.title:'训练第 '+w+' 周')+
+  const n=deskCount(d),next=deskRoutine.find(i=>!state.posture[d]?.[i]),due=backupDue();
+  return pair(brand(),button(md(d)+' · '+dow(d),'cal','date'),'mast')+head('今天',button((p.kind==='cycle'?p.title:'第 '+w+' 周')+' · 查看计划'+icon('chev',16),'routine','planLink'))+
     `<div class="weekstrip">${strip}</div>`+lead+
     card(row('heart','恢复检查',stateNames[check],'check',hold?'red':''),'rows solo')+
     (previous?card(row('clock','继续昨天的 '+labelDay(previous.day),'记录仍归入 '+md(previous.date),'resume '+keyOf(previous.date,previous.day)),'rows solo'):'')+
     (due?card(row('lock','导出一份备份',dateOK(db.backup(EXPORTED))?'距上次导出已 '+due+' 天，之后有新的训练记录':'这台设备上还没有导出记录','backup','gold'),'rows solo'):'')+
-    section('体态与久坐',n+' / 7 项')+button(pair('<small>'+(next<0?'今日已完成':'下一项')+'</small>','<strong>查看全部</strong>')+pair(`<b>${next<0?'今天已全部打卡':posture[next][0]}</b>`,`<small>${['2 组 × 10 次','2 组 × 8 至 10 次','每侧 30 秒 × 2','8 次','每侧 30 秒','每侧 6 至 8 次','2 至 3 分钟'][next]||'7 / 7'}</small>`)+bar(n,7),'posture','card reset');
+    section('体态与久坐','3 分钟 · '+n+' / 4 项')+
+    button(pair('<small>'+(next==null?'本轮完成':'下一项')+'</small>','<strong>查看全部</strong>')+
+      pair(`<b>${next==null?'起身走一走':posture[next][0]}</b>`,`<small>${posture[next??6][2]}</small>`)+bar(n,4),'posture','card reset');
 }

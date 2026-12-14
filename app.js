@@ -4,11 +4,12 @@ const db=createStore({
   getItem:k=>(window.ASTER_PREVIEW||window.localStorage).getItem(k),
   setItem:(k,v)=>(window.ASTER_PREVIEW||window.localStorage).setItem(k,v)
 });
+let classicMode=db.backup(PROGRAM)==='classic';
 let state=db.data,ui={page:'home'},trail=[],offline=demo?'临时试用':'检查离线状态',lastDate=today(),toastHandle;
 // A ticked set whose reps field is momentarily empty while the number is being corrected: {mark}.
 let retick=null;
 const pages={home,work,check:checkPage,picker,cal:calendarPage,stats:statsPage,me,posture:posturePage,
-  cycle:cyclePage,food:foodPage,swim:swimPage,backup:backupPage,preview:previewPage,library:resources,
+  cycle:cyclePage,routine:routinePage,food:foodPage,swim:swimPage,backup:backupPage,preview:previewPage,library:resources,
   guide:tutorial,postureGuide:postureTutorial,history:historyPage,detail};
 // While a field has focus the iPhone keyboard covers the bottom of the page, so show the toast at the top of the visible area.
 function placeToast(){
@@ -57,7 +58,7 @@ function pop() {
   const before=trail.pop();ui=before?.ui||{page:'home'};render(true);window.scrollTo(0,before?.y||0);
 }
 function requestWork(id) {
-  if(['missing','stop','pain'].includes(readiness(today())))return go('check',{pending:id});
+  if(['missing','stop','pain'].includes(readiness(today()))||optionalStart(id))return go('check',{pending:id});
   trail=[];startWork(id);
 }
 function download(raw,file) {
@@ -126,6 +127,13 @@ function dispatch(cmd) {
     case 'stats':case 'me':go(a,{},true);break;
     case 'check':case 'food':case 'history':case 'picker':case 'library':case 'cycle':
     case 'posture':case 'swim':case 'backup':go(a);break;
+    case 'routine':go('routine',{day:activeToday(d)?.day??schedule(d).day??0});break;
+    case 'routineDay':ui.day=+p;render(true);break;
+    case 'program':{
+      if(!db.mark(PROGRAM,p))return toast('无法保存训练方案，当前设置已保留。');
+      classicMode=p==='classic';
+      render();toast('已切换方案，已开始的训练保持原样。');break;
+    }
     case 'stat':ui.tab=p;ui.offset=0;render();break;
     case 'week':ui.offset=Math.min(0,(ui.offset||0)+Number(p));render();break;
     case 'detail':go('detail',{id:p});break;
@@ -139,7 +147,7 @@ function dispatch(cmd) {
     case 'open':trail=[];startWork(p);break;
     case 'focus':case 'list':ui.mode=a;render(true);break;
     case 'move':ui.mode='focus';ui.i=+p;render(true);break;
-    case 'swap':swap(+p);break;
+    case 'swap':swap(+p,q===undefined?undefined:+q);break;
     case 'guide':go('guide',{index:+p});break;
     case 'postureGuide':go('postureGuide',{index:+p});break;
     case 'playVideo':case 'closeVideo':setLessonPlayback(a==='playVideo',true);break;
@@ -182,7 +190,7 @@ function rollover() {
   if(ui.page==='work'&&['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return false;
   lastDate=today();
   if(ui.page==='work'){render();return false}
-  if(['home','check','posture','swim','picker','me','stats','cal'].includes(ui.page)){
+  if(['home','check','posture','swim','picker','routine','me','stats','cal'].includes(ui.page)){
     go('home',{},true);toast('新的一天，已更新今日安排。');return true;
   }
   return false;
@@ -200,7 +208,7 @@ function syncWorkStatus(){
   if(ui.page!=='work'||!document.createElement)return;
   const newPage=document.createElement('template');
   newPage.innerHTML=work();
-  for(const selector of ['.trainMeta','.ticks','#setAction','.finishAction','.timer']){
+  for(const selector of ['.trainMeta','.ticks','#setAction','.finishAction','.timer','#substitutions']){
     const old=document.querySelector(selector),now=newPage.content.querySelector(selector);
     if(old&&now&&old.outerHTML!==now.outerHTML)old.replaceWith(now);
   }

@@ -1,5 +1,7 @@
 'use strict';
 const KEY='aster-training-v1', V4_COPY=KEY+'-before-v5', PREVIOUS=KEY+'-before-import', EXPORTED=KEY+'-exported';
+// Optional device preference only. Never included in the journal or its exports.
+const PROGRAM=KEY+'-program';
 const pad=n=>String(n).padStart(2,'0');
 function today() {
   const d=new Date();
@@ -57,7 +59,9 @@ function readData(raw) {
   for(const [id,choices] of entries(out.choices)) {
     const [d,day]=id.split('_');
     validate(/_\d$/.test(id)&&dateOK(d)&&id===keyOf(d,day)&&!!plans[day]&&obj(choices));
-    for(const [k,v] of entries(choices))validate(variants[day].some(g=>String(g.base)===k&&[g.base,g.alt].includes(v)));
+    for(const [k,v] of entries(choices))validate(
+      [classicLayouts[day],gymDays[day].steps].some(layout=>layout.some(({ids})=>
+        ids.length>1&&String(ids[0])===k&&ids.includes(v))));
   }
   for(const [id,s] of entries(out.sessions)) {
     validate(obj(s)&&dateOK(s.date)&&Number.isInteger(s.day)&&!!plans[s.day]&&id===keyOf(s.date,s.day)&&obj(s.sets));
@@ -155,13 +159,24 @@ function weekOn(d) {
   return Math.min(12,Math.max(1,+state.weekOverride||Math.floor(diff(d,state.startDate)/7)+1));
 }
 const phases=[['动作适应',1,2,'熟悉器械，每周两次力量训练。'],['基础塑形',3,5,'每周三次力量训练，从每个动作两组起步。'],['进阶塑形',6,9,'主要动作保持稳定，部分辅助动作换为单侧版本。'],['强化巩固',10,12,'巩固动作质量，按恢复情况调整训练量。']];
-const phase=w=>phases.find(p=>w<=p[2]);
+const cycleStages=()=>classicMode?phases:gymPhases;
+const phase=w=>cycleStages().find(p=>w<=p[2]);
 const titles=['臀腿与背部','肩背与手臂','臀腿与全身'];
+// A saved target list belongs to one layout, even if the user subsequently
+// changes the device preference or starts another cycle. V4, incomplete
+// snapshots and choices made without a session in V5.1 retain the old layout.
+function usesGym(d,day) {
+  const id=keyOf(d,day),s=state.sessions[id];
+  if(!s)return !state.choices[id]&&!classicMode;
+  const targets=s.plan?.targets,steps=gymDays[day].steps;
+  return !!targets&&Object.keys(targets).length===steps.length&&steps.every(step=>step.ids.some(i=>targets[i]));
+}
+const trainingTitle=(d,day)=>usesGym(d,day)?gymDays[day].title:titles[day];
 function schedule(d) {
   const n=diff(d,state.startDate);
   if(n<0||n>=84)return {kind:'cycle',title:n<0?'等待周期开始':'本周期已结束'};
   const day=[0,-1,weekOn(d)>2?1:-1,-1,2,-1,-1][n%7];
-  if(day>=0)return {kind:'strength',title:titles[day],day};
+  if(day>=0)return {kind:'strength',title:trainingTitle(d,day),day,optional:day===1&&usesGym(d,day)};
   if(n%7===1)return {kind:'swim',title:'蛙泳与换气'};
   return {kind:'rest',title:['','','轻松步行与体态','普拉提或休息','','轻松游泳或散步','休息日'][n%7]};
 }
@@ -191,33 +206,38 @@ function pinRir(s,i) {
   if(j==null&&present(s.rir?.[i]))(s.legacyRir??={})[i]=s.rir[i];
   if(s.rir)delete s.rir[i];
 }
-// Sets the plan prescribes for an exercise in a given week: two everywhere until week 5, then the table's count.
-const planned=(e,w)=>w<=5?2:e[2];
+// All targets, including manual swaps, are derived from the same layout
+// for the preview, the workout, saved records and progression comparisons.
+function prescribed(step,e,w) {
+  const count=step.range?(w===1&&step.firstWeek||step.count||2):(w<=5?2:e[2]);
+  let range=step.range||e[3];
+  if(e[3].endsWith('/侧')&&!range.endsWith('/侧'))range+='/侧';
+  return {count,range};
+}
 function exercises(d,day) {
   const id=keyOf(d,day),s=state.sessions[id],w=s?.plan?.week||weekOn(d),light=!!state.light[d];
+  const layout=usesGym(d,day)?gymDays[day].steps:classicLayouts[day];
   const result=[];
-  for(let base=0;base<plans[day].items.length;base++) {
-    if(variants[day].some(g=>g.alt===base))continue;
-    const g=variants[day].find(g=>g.base===base);
-    let indices=[base];
-    if(g) {
-      const logged=[base,g.alt].filter(i=>rows(s,i).length>0);
-      const saved=state.choices[id]?.[base]??[base,g.alt].find(i=>s?.plan?.targets[i]);
-      indices=logged.length?logged:[saved??(w>=g.autoFrom?g.alt:base)];
-    }
-    for(const i of indices) {
-      const e=exercise(day,i),numSets=planned(e,w),target=s?.plan?.targets[i];
-      const count=target&&s.plan.light===light?target.count:Math.max(1,numSets-(light?1:0));
-      const logged=rows(s,i),complete=logged.filter(done).length;
-      const visible=Array.from({length:Math.max(count,(logged.at(-1)?.j??-1)+1)},(_,j)=>j).filter(j=>j<count||hasData(s?.sets[slot(i,j)]));
-      result.push({i,e,g,count,complete,visible,locked:!!g&&[g.base,g.alt].some(k=>rows(s,k).length)});
+  for(const step of layout) {
+    const {ids}=step,base=ids[0];
+    const logged=ids.filter(i=>rows(s,i).length>0);
+    const saved=ids.find(i=>s?.plan?.targets[i])??state.choices[id]?.[base];
+    const chosen=ids.includes(saved)?saved:(w>=step.autoFrom?ids[1]:base);
+    for(const i of logged.length?logged:[chosen]) {
+      const e=exercise(day,i),target=s?.plan?.targets[i],goal=prescribed(step,e,w);
+      const count=target&&s.plan.light===light?target.count:Math.max(1,goal.count-(light?1:0));
+      const range=target?.range??goal.range;
+      const recorded=rows(s,i),complete=recorded.filter(done).length;
+      const visible=Array.from({length:Math.max(count,(recorded.at(-1)?.j??-1)+1)},(_,j)=>j).filter(j=>j<count||hasData(s?.sets[slot(i,j)]));
+      const cue=step.cue&&(i===base?step.cue:e[5]);
+      result.push({i,e,step,count,range,cue,complete,visible,locked:logged.length>0});
     }
   }
   return result;
 }
 function snapshot(d,day,items) {
   return {week:state.sessions[keyOf(d,day)]?.plan?.week||weekOn(d),light:!!state.light[d],
-    targets:Object.fromEntries(items.map(({i,count,e})=>[i,{name:e[1],count,range:e[3]}]))};
+    targets:Object.fromEntries(items.map(({i,count,e,range})=>[i,{name:e[1],count,range}]))};
 }
 const totalOf=a=>a.reduce((n,t)=>n+t.count,0);
 const doneOf=s=>values(s?.sets||{}).filter(done).length;
@@ -233,10 +253,10 @@ const closed=s=>!!s.finished||diff(today(),s.date)>1;
 // number of sets on a normal day (bench press and triceps extension on Day B and Day C from week 6). Everything else
 // stays in, and what stays in must qualify: this line's own sessions with another set count (before week 6, before a
 // new cycle), a reduced day, and a record whose target is missing or was reconstructed only hold the hint back.
-const sameRange=e=>h=>exercise(h.s.day,h.i)[3]===e[3];
-const sameTarget=(e,count,d)=>h=>{
+const sameRange=range=>h=>(h.s.plan?.targets[h.i]?.range??exercise(h.s.day,h.i)[3])===range;
+const sameTarget=({e,count,range},d)=>h=>{
   const t=h.s.plan?.targets[h.i];
-  return sameRange(e)(h)&&diff(d,h.s.date)<=28&&(!t||t.count===count||h.s.plan.light||h.s.plan.legacy||exercise(h.s.day,h.i)===e);
+  return sameRange(range)(h)&&diff(d,h.s.date)<=28&&(!t||t.count===count||h.s.plan.light||h.s.plan.legacy||exercise(h.s.day,h.i)===e);
 };
 function historyFor(e,before='9999-12-31') {
   return sessions().filter(s=>s.date<before).flatMap(s=>{
@@ -246,18 +266,18 @@ function historyFor(e,before='9999-12-31') {
   });
 }
 function recommend(item,d,hist) {
-  const {e,count}=item;
+  const {e,count,range}=item;
   if(readiness(today())!=='ok'||readiness(d)!=='ok'||today()!==d)return '';
   if(body(e)||e[3].includes('秒'))return '保持稳定和自然呼吸，动作变形就提前结束。';
   if(!hist.length)return '从轻负重开始，每组保留 2 至 4 次余力。';
   // Require two comparable sessions. V4 targets cannot be reconstructed reliably.
   const steady='先稳住动作和次数，保留余力，避免耸肩或借腰发力。';
-  const same=hist.filter(sameTarget(e,count,d));
+  const same=hist.filter(sameTarget(item,d));
   if(!same.length)return steady;
   const lastTwo=same.slice(0,2),weight=+same[0].sets[0].weight;
   const qualifies=({s,i,sets})=>{
     const t=s.plan?.targets[i],r=state.recovery[s.date];
-    if(!closed(s)||!t||s.plan.light||s.plan.legacy||t.count!==count||t.range!==e[3]||sets.length!==count||
+    if(!closed(s)||!t||s.plan.light||s.plan.legacy||t.count!==count||t.range!==range||sets.length!==count||
       r?.red!=='no'||readiness(s.date)!=='ok')return false;
     const high=Number(t.range.match(/\d+/g).at(-1));
     return sets.every((v,k)=>v.j===k&&+v.weight===weight&&+v.reps>=high&&+v.rir>=3);

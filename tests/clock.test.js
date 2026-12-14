@@ -59,6 +59,8 @@ const toastOf = page => page.evaluate(() => {
 // Home -> today's work page (the recovery check of today must be complete in the seed).
 async function openWork(page) {
   await h.act(page, 'work');
+  await h.act(page, 'list');
+  await h.act(page, 'move 0'); // Leg press is now second on Day A.
   await page.waitForSelector('#setAction');
 }
 // Type weight and reps into set row j of the shown exercise and tick it.

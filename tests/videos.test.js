@@ -117,6 +117,8 @@ test('Play is opt-in under the production CSP, inline, origin-only, and has a wo
 test('Watching during rest preserves the written set and the running countdown when returning to training', async () => {
   await withGuide(async page => {
     await h.act(page, 'work');
+    await h.act(page, 'list');
+    await h.act(page, 'move 0');
     await page.fill('#weight-0', '42');
     await page.fill('#reps-0', '10');
     await h.act(page, 'tick 0');
@@ -178,7 +180,7 @@ test('The five posture demos and two core choices never toggle a check-in, and t
     await h.act(page, 'posture');
     const ids = new Set();
     for (let i = 0; i < 5; ++i) {
-      const title = await page.locator('.task b').nth(i).innerText();
+      const title = await page.locator(`.task:has([data-act="postureGuide ${i}"]) b`).innerText();
       await h.act(page, 'postureGuide ' + i);
       assert.equal(await page.locator('h1').innerText(), title);
       ids.add(await clipId(page));
@@ -197,7 +199,7 @@ test('The five posture demos and two core choices never toggle a check-in, and t
     assert.equal(await page.locator('.task').last().locator('button').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await h.raw(page), fixture);
-    await page.locator('.task label').nth(1).click();
+    await page.locator('.task:has([data-act="postureGuide 1"]) label').click();
     assert.deepEqual((await h.stored(page)).posture[date], { 0: true, 1: true });
   });
 });
@@ -236,7 +238,7 @@ test('An offline reload serves the local text and no foreign resources are cache
     assert.equal(await page.locator('.stepRow').count(), 3);
     assert.equal(await page.locator('iframe').count(), 0);
     const cached = await page.evaluate(async () => {
-      const cache = await caches.open('aster-training-pwa-v5.1.0');
+      const cache = await caches.open('aster-training-pwa-v5.2.0');
       return (await cache.keys()).map(req => req.url);
     });
     assert.ok(cached.length && cached.every(url => url.startsWith(server.url)));

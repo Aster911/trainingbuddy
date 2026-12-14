@@ -19,7 +19,7 @@ function calendarPage() {
   }).join('');
   const plan=schedule(d),r=state.recovery[d],p=state.swim[d],score=state.notes[d]?.pain;
   const doneList=ss.filter(s=>s.date===d);
-  let details=doneList.map(s=>row('train',labelDay(s.day)+' · '+titles[s.day],doneOf(s)+' 组 · '+(closed(s)?'已结束':'进行中'),'detail '+keyOf(d,s.day))).join('');
+  let details=doneList.map(s=>row('train',labelDay(s.day)+' · '+trainingTitle(s.date,s.day),doneOf(s)+' 组 · '+(closed(s)?'已结束':'进行中'),'detail '+keyOf(d,s.day))).join('');
   if(hasSwim(d))details+=`<div class="line"><b>游泳 · ${esc(p.minutes||'未填')} 分钟</b><small>${p.breath?'练习了换气　':''}${esc(p.note)}</small></div>`;
   if(postureCount(d))details+=`<div class="line"><b>体态打卡 · ${postureCount(d)} / 7 项</b><small>${posture.filter((x,i)=>state.posture[d][i]).map(x=>x[0]).join('、')}</small></div>`;
   if(hasRecovery(d))details+=`<div class="line"><b>恢复记录 ${present(score)?' · 腰痛 '+score+' / 10':''}</b><small>${questions.filter(([k])=>r?.[k]).map(([k,t,a,b])=>(k==='red'?'警示症状':t)+' '+(r[k]===dims[k][0]?a:b)).join(' · ')}</small></div>`;
@@ -27,14 +27,17 @@ function calendarPage() {
     card(pair(button(icon('back'),'selectDate '+plus(start,-1),'text','aria-label="上个月"'),`<h2>${title}</h2>`+button(icon('chev'),'selectDate '+next,'text','aria-label="下个月"'))+
     `<div class="calendar">${[...'一二三四五六日'].map(s=>`<small>${s}</small>`).join('')}${days}</div><div class="legend"><span><i class="dot strength"></i>力量</span><span><i class="dot swim"></i>游泳</span><span><i class="dot pose"></i>体态</span><span><i class="dot strength hollow"></i>计划</span></div>`,'month')+
     section(md(d),dow(d)+(d===today()?' · 今天':''))+
-    card(`<div class="line"><small>按当前周期排期</small><b>${plan.day!=null?labelDay(plan.day)+' · ':''}${plan.title}</b></div>`+(details||empty(d>today()?'这是未来的安排。':'这天还没有记录。')),'rows')+
+    card(`<div class="line"><small>按当前周期排期</small><b>${plan.day!=null?labelDay(plan.day)+' · ':''}${plan.title}${plan.optional?' · 选练':''}</b></div>`+(details||empty(d>today()?'这是未来的安排。':'这天还没有记录。')),'rows')+
     (d===today()?button('回到今天的安排','home','secondary wide'):'')+button('全部训练历史','history','wide text');
 }
 function detail() {
   const s=state.sessions[ui.id];
   if(!s)return back()+empty('此记录已更新，请返回查看。');
   const actual=doneOf(s),target=s.plan&&values(s.plan.targets).reduce((a,t)=>a+t.count,0);
-  const sets=plans[s.day].items.map((e,i)=>{
+  // Follow the saved routine order, then include any additional recorded slots.
+  const order=new Set([...exercises(s.date,s.day).map(it=>it.i),...plans[s.day].items.keys()]);
+  const sets=[...order].map(i=>{
+    const e=exercise(s.day,i);
     const data=rows(s,i);
     if(!data.length)return '';
     return section(e[0],s.plan?.targets[i]?s.plan.targets[i].count+' 组 × '+s.plan.targets[i].range:'')+card(
@@ -45,7 +48,7 @@ function detail() {
       }).join('')+(present(s.rir?.[i])?'<small>旧版 RIR 仅对应末组。</small>':'')+(present(s.legacyRir?.[i])?'<small>旧版动作 RIR 为 '+s.legacyRir[i]+'，无法对应到具体组。</small>':''));
   }).join('');
   return back()+head(md(s.date),s.date.slice(0,4)+' 年 · '+dow(s.date))+
-    hero(`<div class="eyebrow">${labelDay(s.day)} · ${closed(s)?'已结束':'进行中'}${s.plan?.light?' · 减量':''}</div><h2>${titles[s.day]}</h2><p>已完成 ${actual}${target?' / '+target:''} 组</p>`)+sets+
+    hero(`<div class="eyebrow">${labelDay(s.day)} · ${closed(s)?'已结束':'进行中'}${s.plan?.light?' · 减量':''}</div><h2>${trainingTitle(s.date,s.day)}</h2><p>已完成 ${actual}${target?' / '+target:''} 组</p>`)+sets+
     (s.note?card('<b>备注</b><p class="wrap">'+esc(s.note)+'</p>'):'')+
     (s.date===today()||(!s.finished&&diff(today(),s.date)===1)?button('继续或编辑训练','resume '+ui.id,'secondary wide'):'');
 }
@@ -63,7 +66,7 @@ function plot(data,score=false) {
   if(!ys.length)return empty(score?'还没有腰痛评分，未填写的日期不会计作 0。':'还没有可比较的记录。');
   const low=score?0:Math.max(0,Math.floor(Math.min(...ys)*.8)),high=score?10:Math.max(low+2,Math.ceil(Math.max(...ys)));
   const points=data.map(({v},j)=>[data.length===1?168:39+256*j/(data.length-1),present(v)?120-99*(v-low)/(high-low):null]);
-  let paths='',dots='',axes='';
+  let curveMarkup='',dots='',axes='';
   for(let k=0;k<3;k++) {
     const y=120-k*49.5;
     axes+=`<path d="M33 ${y}H306" stroke="#e1e9e1"/><text x="26" y="${y+4}" text-anchor="end">${+(low+(high-low)*k/2).toFixed(1)}</text>`;
@@ -73,11 +76,11 @@ function plot(data,score=false) {
     if(score||data.length<6||i%2===0||i===points.length-1)dots+=`<text x="${x}" y="143">${label}</text>`;
     if(y===null){dots+=`<text x="${x}" y="74">—</text>`;return}
     const prev=points[i-1];
-    if(prev&&prev[1]!==null)paths+=`<path d="M${prev[0]} 120V${prev[1]}L${x} ${y}V120Z" fill="url(#shade)"/><path d="M${prev.join(' ')}L${x} ${y}" stroke="currentColor" stroke-width="2.4"/>`;
+    if(prev&&prev[1]!==null)curveMarkup+=`<path d="M${prev[0]} 120V${prev[1]}L${x} ${y}V120Z" fill="url(#shade)"/><path d="M${prev.join(' ')}L${x} ${y}" stroke="currentColor" stroke-width="2.4"/>`;
     if(i===points.length-1)dots+=`<circle cx="${x}" cy="${y}" r="9" fill="currentColor" opacity=".17"/>`;
     dots+=`<circle cx="${x}" cy="${y}" r="4" fill="${i===points.length-1?'currentColor':'white'}" stroke="currentColor" stroke-width="2"><title>${label} · ${data[i].v}</title></circle>`;
   });
-  return `<svg class="plot ${score?'sky':''}" viewBox="0 0 320 154" role="img" aria-label="${data.map(p=>p.label+' '+(p.v??'未填')).join('，')}"><defs><linearGradient id="shade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor" stop-opacity=".16"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>${axes}${paths}${dots}</svg>`;
+  return `<svg class="plot ${score?'sky':''}" viewBox="0 0 320 154" role="img" aria-label="${data.map(p=>p.label+' '+(p.v??'未填')).join('，')}"><defs><linearGradient id="shade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="currentColor" stop-opacity=".16"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>${axes}${curveMarkup}${dots}</svg>`;
 }
 function strengthStats() {
   const first=sessions().find(s=>doneOf(s)>0);
@@ -108,7 +111,7 @@ function muscleStats(start) {
   }
   const sorted=[...groups].sort((a,b)=>b[1]-a[1]);
   return hero(`<div class="eyebrow">完成组数</div><div class="big">${n}<span>组</span><b>${ss.length} 次力量训练</b></div>`)+
-    section('按主练肌群统计')+card(sorted.map(([name,num],j)=>`<div class="muscle"><b>${name}</b><div><i style="width:${100*num/sorted[0][1]}%;opacity:${Math.max(.46,1-j*.08)}"></i></div><b>${num} 组</b></div>`).join('')||empty('本周还没有完成的训练组。'))+
+    section('按主练肌群统计')+card(sorted.map(([name,setCount],j)=>`<div class="muscle"><b>${name}</b><div><i style="width:${100*setCount/sorted[0][1]}%;opacity:${Math.max(.46,1-j*.08)}"></i></div><b>${setCount} 组</b></div>`).join('')||empty('本周还没有完成的训练组。'))+
     notice('每个完成组只计入一个主练肌群。辅助肌群可在动作要领中查看。');
 }
 function recoveryStats(start) {

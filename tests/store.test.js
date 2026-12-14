@@ -144,6 +144,8 @@ test('[new] B1 rewrite restores the exact text, clears the warning and saving wo
     assert.equal(await h.raw(page), LIVE, 'records are written back byte for byte');
     assert.equal(await page.locator('#issue').isHidden(), true);
     await h.act(page, 'work');
+    await h.act(page, 'list');
+    await h.act(page, 'move 0');
     await page.fill('#weight-0', '45');
     await page.fill('#reps-0', '10');
     await h.act(page, 'tick 0');
@@ -363,6 +365,8 @@ test('[new] B1 a paused page resumes once storage holds its own text again', asy
 test('[new] B1 a page that resumes by itself shows the stored records again, not what was typed while it was paused', async () => {
   await withApp({ seed: LIVE, now: LIVE_NOW }, async ({ page, context, errors }) => {
     await h.act(page, 'work');
+    await h.act(page, 'list');
+    await h.act(page, 'move 0');
     await page.fill('#weight-0', '40');
     await page.fill('#reps-0', '12');
     await h.act(page, 'tick 0');
@@ -656,19 +660,19 @@ test('[new] B4 the help text explains that separate copies of the app do not sha
 
 const source = name => fs.readFileSync(path.join(h.ROOT, name), 'utf8');
 
-test('[new] VERSION index.html and sw.js are stamped 5.1.0', () => {
+test('[new] VERSION index.html and sw.js are stamped 5.2.0', () => {
   const html = source('index.html');
   const stamps = [...html.matchAll(/\?v=([0-9][0-9.]*)/g)].map(m => m[1]);
-  assert.deepEqual(stamps, Array(9).fill('5.1.0'), 'nine ?v=5.1.0 URLs in index.html and no other version');
+  assert.deepEqual(stamps, Array(9).fill('5.2.0'), 'nine ?v=5.2.0 URLs in index.html and no other version');
   assert.doesNotMatch(html, /5\.0\.[01]/);
   const sw = source('sw.js');
-  assert.match(sw, /version\s*=\s*['"]5\.1\.0['"]/, "sw.js has version='5.1.0'");
+  assert.match(sw, /version\s*=\s*['"]5\.2\.0['"]/, "sw.js has version='5.2.0'");
 });
 
-test('[new] VERSION the me page shows V5.1.0', async () => {
+test('[new] VERSION the me page shows V5.2.0', async () => {
   await withApp({ seed: CURRENT }, async ({ page, errors }) => {
     await h.act(page, 'me');
-    assert.match(await h.text(page), /V5\.1\.0/);
+    assert.match(await h.text(page), /V5\.2\.0/);
     assert.deepEqual(errors, []);
   });
 });

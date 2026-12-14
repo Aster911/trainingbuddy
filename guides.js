@@ -1,9 +1,9 @@
 'use strict';
 // One primary group per set. Secondary muscles are descriptive only.
 const guides=new Map();
-function guideFor(day,index,primary,secondary,setup,move,ace='',mayo='') {
+function guideFor(day,index,primaryGroup,secondary,setup,move,ace='',mayo='') {
   const e=plans[day].items[index];
-  guides.set(e[1],{primary,secondary,setup,move,ace,mayo});
+  guides.set(e[1],{primary:primaryGroup,secondary,setup,move,ace,mayo});
 }
 const gluteBridge='49/glute-bridge';
 guideFor(0,0,'大腿前侧','臀部','调好座椅，背部和骨盆贴住靠垫，双脚平稳踩住踏板。','膝盖顺着脚尖方向蹬出，膝微屈时停。控制回程，在骨盆开始卷起前停下。','154/seated-leg-press','leg-press/vid-20084684');

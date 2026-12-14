@@ -3,10 +3,10 @@ function me() {
   const w=weekOn(today()),a=phase(w);
   return pair('<h1>我的</h1>',brand(),'pageTitle')+
     hero(pair('<b>12 周训练计划</b>',button('周期设置','cycle'))+`<h2>第 ${w} 周 <small>${a[0]}</small></h2>`+bar(w,12))+
-    section('训练与日常')+card(row('train','动作教学',allExercises.length+' 个动作 · 视频示范与离线要领','library')+
+    section('训练与日常')+card(row('cal','训练计划',classicMode?'原版全身 · 查看安排':'臀部与肩背 · 查看安排','routine')+row('train','动作教学',allExercises.length+' 个动作 · 视频示范与离线要领','library')+
       row('wave','游泳与换气','蛙泳与自由泳','swim','blue')+row('heart','饮食参考','三餐与训练加餐','food','gold'),'rows')+
     section('训练数据',icon('lock',14)+' 仅存本机')+card(row('cal','训练历史','查看训练、体态与恢复记录','history')+row('lock','本地备份','导出 JSON、预览导入和恢复','backup'),'rows')+
-    `<p class="meta centered">Aster Training · V5.1.0 · <span id="offline">${esc(offline)}</span></p>`+
+    `<p class="meta centered">Aster Training · V5.2.0 · <span id="offline">${esc(offline)}</span></p>`+
     `<details class="card"><summary>使用说明与参考资料</summary><p>用 Safari 打开原网址，轻点分享，选择「添加到主屏幕」。首次联网打开后，看到「离线已就绪」再断网使用。</p><p>主屏幕应用和 Safari 的记录互不相通。如果已经在 Safari 里记过训练，添加到主屏幕前先在「本地备份」导出，再到主屏幕应用里导入。</p><p>应用不上传训练记录。数据仅在当前浏览器和网址下可用，清除网站数据或更换设备前请导出备份。外部参考资料需要联网。</p><p>加重提醒采用保守的应用规则，不代表医疗许可。先考虑当天状态，只看最近四周内的同动作记录（另一个训练日里组数或次数范围不同的同名动作分开比较）：最近两次都按今天的目标完成、同重达到次数上限且每组 RIR 至少 3 时，才会提示小幅尝试；减量日和组数刚变过之前的记录不算达标。超过一天没有结束的训练按已结束计算。旧记录缺少训练目标时不推断。当天腰痛加重或评分达到 7 分时，应用会暂停进阶提示。此分数是提醒设置，不是诊断标准。</p>${external('ACSM · 力量训练一般原则','https://acsm.org/resistance-training-guidelines-update-2026/')}${external('NHS · 腰痛警示','https://www.nhs.uk/conditions/back-pain/')}</details>`;
 }
 function resources() {
@@ -47,36 +47,67 @@ function tutorial() {
     button('返回','back','wide secondary');
 }
 function postureTutorial() {
-  const [title,description]=posture[ui.index];
-  return back('返回打卡')+head(title)+lessonVideo(title,title)+card(description)+
+  const [title,description,dose]=posture[ui.index];
+  return back('返回打卡')+head(title)+lessonVideo(title,title)+card('<b>'+dose+'</b><p>'+description+'</p>')+
     notice('保持自然呼吸。如果疼痛加重，停止这个动作。');
 }
-function postureTask([title,description],i,d) {
+function postureTask([title,description,dose],i,d) {
   const links=formVideos.has(title)?button(icon('play',16)+'示范','postureGuide '+i,'pill',`aria-label="看${title}示范"`):'';
   const choicesForCore=title==='鸟狗式或死虫式'?
     `<div class="coreVideos">${['Bird Dog','Dead Bug'].map(name=>{
       const index=byName(name);
       return button(icon('play',16)+allExercises[index][0],'guide '+index,'pill');
     }).join('')}</div>`:'';
-  return `<div class="task"><label><input type="checkbox" data-field="posture" data-j="${i}" ${state.posture[d]?.[i]?'checked':''}><span><b>${title}</b><small>${description}</small></span></label>${links}${choicesForCore}</div>`;
+  return `<div class="task"><label><input type="checkbox" data-field="posture" data-j="${i}" ${state.posture[d]?.[i]?'checked':''}><span><b>${title}</b><small>${dose} · ${description}</small></span></label>${links}${choicesForCore}</div>`;
 }
 function posturePage(){
-  const d=today(),n=postureCount(d);
+  const d=today(),n=deskCount(d);
+  const tasks=ids=>card(ids.map(i=>postureTask(posture[i],i,d)).join(''),'deskTasks');
   return back()+head('体态与久坐',md(d))+
-    (paused(d)?safety(d):hero(pair('<div><b>今日打卡</b><h2>'+n+' / 7 项</h2></div>',ring(n,7,'已完成'))))+
-    card(posture.map((item,i)=>postureTask(item,i,d)).join(''))+
-    card(painPicker(d)+'<small>0 表示不疼，10 表示非常疼。未记录的日期会留空。</small>')+
-    notice('在舒适范围内活动，分散到一天里完成即可。休息时可以换姿势，无需一直挺胸。')+button('回到今天','home','secondary wide');
+    (paused(d)?safety(d):hero(pair('<div><div class="eyebrow">工作间隙 · 约 3 分钟</div><h2>舒展肩背</h2><p>每天一轮，无需一直挺胸夹背。</p></div>',ring(n,4,'本轮完成'))))+
+    tasks(deskRoutine)+section('其他活动','按需选择')+tasks(postureExtras)+
+    section('腰背感受')+card(painPicker(d)+'<small>0 表示不疼，10 表示非常疼。未记录的日期会留空。</small>')+
+    notice('<b>久坐和睡觉时</b>每坐 30–45 分钟，试着起身走 2–3 分钟。侧卧时可在两膝之间夹枕，仰卧时可在膝下垫枕。夜间疼痛加重或休息仍不缓解，请及时就医。'+
+      external('Mayo Clinic · 睡姿建议','https://www.mayoclinic.org/diseases-conditions/back-pain/in-depth/sleeping-positions/art-20546852'))+
+    button('回到今天','home','secondary wide');
+}
+function routinePage(){
+  const d=today(),day=ui.day,w=weekOn(d),gym=usesGym(d,day),info=gymDays[day];
+  const items=exercises(d,day),s=state.sessions[keyOf(d,day)],onHold=paused(d);
+  const dayName=i=>dow(plus(state.startDate,i*2));
+  const tabs=[0,1,2].map(i=>[dayName(i)+' · '+'ABC'[i]+(i===1&&usesGym(d,i)?' 选练':''),'routineDay '+i]);
+  const note=gym?info.advice:'已开始的训练保留原计划，记录后不能再替换该动作。';
+  const usesCurrentProgram=gym===!classicMode;
+  const status=s?.finished?'已结束':isSet(s)?'进行中':state.light[d]?'今天减量':'';
+  const title=trainingTitle(d,day);
+  const launchLabel=s?.finished?'查看已保存记录':isSet(s)?'继续训练':gym&&day===1?'评估今天是否加练':'今天练 '+'ABC'[day];
+  const early=gym&&day===1&&w<3&&!isSet(s);
+  const launchAction=s?.finished?'detail '+keyOf(d,day):'begin '+day;
+  return pair(back(),button('周期设置'+icon('chev',16),'cycle'))+
+    head('训练计划','第 '+w+' 周 · '+(classicMode?'原版全身':'臀部与肩背'))+
+    segments(tabs,'routineDay '+day)+
+    hero(`<div class="eyebrow">${labelDay(day)} <em></em> ${status||(gym?info.duration:'力量训练')}</div><h2>${title}</h2><p>${items.length} 个动作 · ${totalOf(items)} 组${gym&&day===1?' · 第 3 周起选练':''}</p>`,'routineHero')+
+    (!usesCurrentProgram?notice('今天这次训练沿用已保存的方案。新的安排从未开始的训练生效。'):'')+
+    (onHold?safety(d):'')+
+    section('动作顺序','点动作看示范')+
+    card(items.map((it,index)=>button(`<span class="ordinal">${index+1}</span><span class="grow"><b>${it.e[0]}</b><small>${doseText(it)}</small></span>${icon('play',19)}`,
+      'guide '+byName(it.e[1]),'row prescription')).join(''),'rows')+
+    notice('<b>按身体感受调整</b>'+note)+
+    (early?'':primary(onHold&&!s?.finished?'查看恢复检查':launchLabel,launchAction))+
+    button('查看 3 分钟肩背活动','posture',early?'secondary wide':'text wide')+
+    `<details class="card"><summary>热身、休息与训练重点</summary><p>先走 5 分钟热身，再从自重或轻负重试起。每组留约 3 次余力，组间休息 1–2 分钟，没缓过来可以多休息。疼痛加重时停下，不必补组。</p>${gym?'<p>臀桥和臀推优先练臀部，保留适量腿部训练。局部训练不能指定大腿根先减脂。侧平举、划船和反向飞鸟锻炼肩背，抬手时让肩胛自然活动。</p>':''}</details>`;
 }
 function cyclePage() {
   const w=weekOn(today());
   return back()+head('周期设置')+hero('<b>第 '+w+' 周 · '+phase(w)[0]+'</b><p>'+phase(w)[3]+'</p>'+bar(w,12))+
+    section('力量训练方案')+card(segments([['臀部与肩背','program gym'],['原版全身','program classic']],classicMode?'program classic':'program gym')+
+      '<small>只影响尚未开始的训练。已记录或替换过动作的训练会保留原安排。方案偏好仅存本机，不随备份导出。</small>','programChoice')+
     card(`<label>周期开始日期<input type="date" aria-label="周期开始日期" data-field="start" value="${state.startDate}"></label><label>周数调整<select data-field="override">${opt('','自动根据日期',state.weekOverride)}${Array.from({length:12},(_,i)=>opt(i+1,'固定为第 '+(i+1)+' 周',state.weekOverride)).join('')}</select></label><small>变更开始日会恢复自动计算。固定周数仅调整阶段和未开始的训练，已记录的组不会改写。</small>`,'fields')+
-    section('12 周计划')+card(phases.map(([title,a,b,s])=>`<div class="line"><b>第 ${a} 至 ${b} 周 · ${title}</b><small>${s}</small></div>`).join(''))+
-    notice('每周从周期开始日算起。休息或缺练无须补量，阶段调整以实际恢复为先。');
+    section('12 周计划')+card(cycleStages().map(([title,a,b,s])=>`<div class="line"><b>第 ${a} 至 ${b} 周 · ${title}</b><small>${s}</small></div>`).join(''))+
+    notice('每周从周期开始日算起。若希望周一练 A、周三选练 B、周五练 C，请选周一开始。休息或缺练无须补量。');
 }
 function swimPage(){
-  const d=today(),v=state.swim[d]||{},w=weekOn(d),k=phases.indexOf(phase(w));
+  const d=today(),v=state.swim[d]||{},w=weekOn(d),k=cycleStages().indexOf(phase(w));
   const skill=['在浅水区扶边练习，脸入水后自然呼气，出水吸气。','在浅水区练习随身体转动侧头吸气，避免抬头抢气。','在教练或救生员在场时短距离练习侧身打腿和侧头换气。','换气稳定后再试短距离完整自由泳，随时可以停下。'][k];
   return back()+head('游泳与换气',md(d))+
     (paused(d)?safety(d):hero('<b>第 '+w+' 周</b><h2>蛙泳与自由泳</h2><p>'+skill+'</p>')+

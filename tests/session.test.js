@@ -79,6 +79,7 @@ async function emptyReps(page, j, count) {
 // Log and tick set 1 of Seated Leg Press on a fresh Day A work page.
 async function tickFirstSet(page) {
   await h.act(page, 'work');
+  await showExercise(page, 0);
   await page.fill('#weight-0', '40');
   await page.fill('#reps-0', '12');
   await h.act(page, 'tick 0');
@@ -201,7 +202,9 @@ async function legCurlPage(page) {
   assert.match(await h.text(page), /Prone Leg Curl/, 'the work page shows Prone Leg Curl');
   return { hint: (await page.locator('#app .notice').allInnerTexts()).join('\n'), targets: await page.locator('#app .targets').innerText() };
 }
-const atDayA = seed => ({ seed, now: h.local(TODAY_A + 'T10:00:00') });
+// A3 fixtures exercise the original 12-week prescription and its week-6 changes.
+const classicDay = (seed, date) => ({ seed, now: h.local(date + 'T10:00:00'), extra: { [h.KEY + '-program']: 'classic' } });
+const atDayA = seed => classicDay(seed, TODAY_A);
 
 test('[new] A3 two qualifying Day A sessions give 连续两次达标 even with a newer Day C session of the same exercise', async () => {
   const seed = hintSeed(curlA(A1, hit), curlA(A2, hit), curlC(C2, [[30, 15, 3], [30, 15, 3]]));
@@ -448,7 +451,7 @@ async function benchPage(page) {
 test('[keep] A3 in weeks 1–5 a newer Day B session with the same shown target is not skipped', async () => {
   const today = '2026-03-27'; // Friday of week 4, Day C
   const seed = benchSeed(today, benchC('2026-03-13', benchHit), benchC('2026-03-20', benchHit), benchB('2026-03-25', [[20, 10, 1], [20, 10, 1]]));
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await benchPage(page);
     assert.match(targets, /2 组 × 10–12/, 'today is two sets of 10–12, exactly what the Day B session was');
     assert.match(targets, /× 10 次/, '上次 is the newer Day B session');
@@ -461,7 +464,7 @@ test('[new] A3 from week 6 the same exercise with another set count on Day B is 
   const today = '2026-04-24'; // Friday of week 8, Day C: bench press is 2 sets here and 3 sets on Day B
   const seed = benchSeed(today, benchC('2026-04-10', benchHit), benchC('2026-04-17', benchHit),
     benchB('2026-04-22', [[20, 10, 1], [20, 10, 1], [20, 10, 1]]));
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await benchPage(page);
     assert.match(targets, /2 组 × 10–12/);
     assert.match(targets, /× 12 次/, '上次 is the last Day C session');
@@ -525,7 +528,7 @@ test('[keep] A3 after a new cycle starts, sessions from two months ago do not pr
   const list = [press('2026-03-02', [[25, 12, 3], [25, 12, 3]]), press('2026-03-09', [[25, 12, 3], [25, 12, 3]]),
     press('2026-04-13', [[40, 10, 1], [40, 9, 0], [40, 8, 0]]), press('2026-04-20', [[40, 10, 1], [40, 9, 0], [40, 8, 0]])];
   const seed = h.mkState({ startDate: today, sessions: byId(list), recovery: recoveryFor(today, list) });
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
     assert.match(targets, /2 组 × 10–12/, 'week 1 of the new cycle is two sets again');
     assert.match(targets, /40 lb × 8 次/, '上次 is last week, not two months ago');
@@ -540,7 +543,7 @@ test('[keep] A3 a reduced Day B session that showed the same target and missed i
   const list = [shown('2026-04-10', 2, 7, name, '12–15', [[25, 15, 3], [25, 15, 3]]), shown('2026-04-17', 2, 7, name, '12–15', [[25, 15, 3], [25, 15, 3]]),
     shown('2026-04-22', 1, 9, name, '12–15', [[25, 11, 1], [25, 10, 0]], { light: true })];
   const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list), light: { '2026-04-22': true } });
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await exercisePage(page, 7, name);
     assert.match(targets, /2 组 × 12–15/);
     assert.match(targets, /× 10 次/, '上次 is Wednesday, which showed the same target');
@@ -555,7 +558,7 @@ test('[new] A3 when the set count has just changed, 上次 still comes from the 
   const list = [a('2026-03-23', [[35, 12, 3], [35, 11, 3]]), c('2026-03-27', [[25, 15, 3], [25, 15, 3]]),
     a('2026-03-30', [[35, 12, 3], [35, 12, 3]]), c('2026-04-03', [[25, 15, 3], [25, 14, 3]])];
   const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list) });
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await exercisePage(page, 1, 'Prone Leg Curl');
     assert.match(targets, /3 组 × 10–12/);
     assert.match(targets, /35 lb × 12 次/, 'last Monday, not Friday with the other rep range');
@@ -574,7 +577,7 @@ for (const [what, reduced, last] of [['missed its target', [[40, 8, 0], [40, 7, 
     const today = '2026-05-04';
     const list = [press('2026-04-13', pressHit3), press('2026-04-20', pressHit3), press('2026-04-27', reduced, { light: true })];
     const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list), light: { '2026-04-27': true } });
-    await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    await withApp(classicDay(seed, today), async ({ page }) => {
       const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
       assert.match(targets, /3 组 × 10–12/);
       if (last) assert.match(targets, last, '上次 is the reduced day, the most recent session');
@@ -590,7 +593,7 @@ test('[keep] A3 a reduced day of the other training day holds the hint back as w
   const list = [shown('2026-04-15', 1, 9, name, '12–15', hit), shown('2026-04-22', 1, 9, name, '12–15', hit),
     shown('2026-04-24', 2, 7, name, '12–15', [[25, 10, 0]], { light: true })];
   const seed = h.mkState({ sessions: byId(list), recovery: recoveryFor(today, list), light: { '2026-04-24': true } });
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await exercisePage(page, 9, name);
     assert.match(targets, /3 组 × 12–15/);
     assert.match(targets, /× 10 次/, '上次 is the reduced Friday');
@@ -605,7 +608,7 @@ for (const [what, over] of [['a new cycle starts', { startDate: '2026-04-20' }],
     const today = '2026-04-20';
     const list = [press('2026-03-23', pressHit2), press('2026-03-30', pressHit2), press('2026-04-06', pressMiss3), press('2026-04-13', pressMiss3)];
     const seed = h.mkState({ ...over, sessions: byId(list), recovery: recoveryFor(today, list) });
-    await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+    await withApp(classicDay(seed, today), async ({ page }) => {
       const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
       assert.match(targets, /2 组 × 10–12/);
       assert.match(targets, /40 lb × 7 次/, '上次 is last week');
@@ -619,7 +622,7 @@ test('[keep] A3 two sessions on target in the new cycle give 连续两次达标 
   const today = '2026-05-04';
   const list = [press('2026-04-06', pressMiss3), press('2026-04-13', pressMiss3), press('2026-04-20', pressHit2), press('2026-04-27', pressHit2)];
   const seed = h.mkState({ startDate: '2026-04-20', sessions: byId(list), recovery: recoveryFor(today, list) });
-  await withApp({ seed, now: h.local(today + 'T10:00:00') }, async ({ page }) => {
+  await withApp(classicDay(seed, today), async ({ page }) => {
     const { hint, targets } = await exercisePage(page, 0, 'Seated Leg Press');
     assert.match(targets, /2 组 × 10–12/);
     assert.match(hint, /连续两次达标/);
