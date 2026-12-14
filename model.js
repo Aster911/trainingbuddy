@@ -221,20 +221,22 @@ function snapshot(d,day,items) {
 }
 const totalOf=a=>a.reduce((n,t)=>n+t.count,0);
 const doneOf=s=>values(s?.sets||{}).filter(done).length;
-// Sets with a number of reps typed in but no tick. They are kept, but do not count.
-const draftsOf=s=>values(s?.sets||{}).filter(v=>!done(v)&&num(v.reps,99999,true)&&+v.reps>0).length;
+// Sets with a number of reps typed in but no tick, each as "slot weight reps". They are kept, but do not count.
+const draftList=s=>entries(s?.sets||{}).filter(([,v])=>!done(v)&&num(v.reps,99999,true)&&+v.reps>0).map(([k,v])=>k+' '+v.weight+' '+v.reps);
+const draftsOf=s=>draftList(s).length;
 const newest=(a,b)=>b.date.localeCompare(a.date)||b.day-a.day;
 const sessions=()=>values(state.sessions).sort(newest);
 // A session older than yesterday can no longer be reopened, so it counts as finished.
 const closed=s=>!!s.finished||diff(today(),s.date)>1;
-// An earlier session counts for the session of date d when its page showed the same target (the rep range, and the
-// number of sets stored with that session) within the last four weeks. Another day's different target, the other set
-// count before or after week 6, and a cycle from months ago are thereby compared separately. A record without a
-// stored target stays in: it can never qualify, so it only holds the hint back.
+// Which earlier sessions of an exercise are compared with the session of date d. Left out, and thereby compared
+// separately: another rep range, more than four weeks ago, and another line of the plan whose page showed another
+// number of sets on a normal day (bench press and triceps extension on Day B and Day C from week 6). Everything else
+// stays in, and what stays in must qualify: this line's own sessions with another set count (before week 6, before a
+// new cycle), a reduced day, and a record whose target is missing or was reconstructed only hold the hint back.
 const sameRange=e=>h=>exercise(h.s.day,h.i)[3]===e[3];
 const sameTarget=(e,count,d)=>h=>{
   const t=h.s.plan?.targets[h.i];
-  return sameRange(e)(h)&&(!t||t.count===count)&&diff(d,h.s.date)<=28;
+  return sameRange(e)(h)&&diff(d,h.s.date)<=28&&(!t||t.count===count||h.s.plan.light||h.s.plan.legacy||exercise(h.s.day,h.i)===e);
 };
 function historyFor(e,before='9999-12-31') {
   return sessions().filter(s=>s.date<before).flatMap(s=>{

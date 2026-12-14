@@ -94,22 +94,28 @@ const overnight=d=>ui.page==='work'&&ui.opened===d&&diff(today(),d)===1&&new Dat
 const gateDay=d=>overnight(d)&&readiness(today())==='missing'?d:today();
 function writeSession(change) {
   const {date:d,day}=ui,id=keyOf(d,day),items=exercises(d,day);
-  let reopened=ui.reopened===id;
+  // Set while a finished session is open again during this visit: the unticked sets it was finished with.
+  let kept=ui.reopened?.id===id?ui.reopened.drafts:null;
   const ok=write(x=>{
     const s=x.sessions[id]??={date:d,day,sets:{},finished:false};
     const legacy=!s.plan&&!!isSet(s);
     s.plan={...snapshot(d,day,items),legacy:!!(legacy||s.plan?.legacy)};
     x.day=day;x.selectedDate=d;
     s.cursor=ui.i;
-    const pending=draftsOf(s),finished=!!s.finished;
+    const before=draftList(s),finished=!!s.finished;
     change(s,x);
-    // A set that is newly filled in but not ticked is unfinished business: a finished session is open again (home
-    // offers to continue it, also the next day) and its footer asks before finishing. Once nothing is pending any
-    // more during the same visit, it is finished again by itself. Correcting numbers alone never reopens it.
-    if(finished&&draftsOf(s)>pending){s.finished=false;reopened=true}
-    else if(reopened&&!s.finished&&!draftsOf(s)&&doneOf(s)){s.finished=true;reopened=false}
+    // A finished session is open again when a set is newly filled in but not ticked, or when its last ticked set is
+    // gone: home offers to continue it (also the next day) and its footer asks before finishing. During the same
+    // visit it is finished again by itself once a ticked set exists and no unticked set is left other than those it
+    // was finished with, unchanged. Nothing else finishes a session without the footer button, and correcting
+    // numbers alone never reopens one.
+    const now=draftList(s);
+    if(finished&&now.length>before.length)s.finished=false;
+    if(finished&&!s.finished)kept=before;
+    else if(kept&&!s.finished&&doneOf(s)&&now.every(v=>kept.includes(v)))s.finished=true;
+    if(s.finished)kept=null;
   });
-  if(ok)ui.reopened=reopened?id:null;
+  if(ok)ui.reopened=kept&&{id,drafts:kept};
   return ok;
 }
 function swap(i) {
@@ -124,15 +130,14 @@ function swap(i) {
     if(plan){delete plan.targets[i];plan.targets[next]={name:exercise(day,next)[1],count:it.count,range:exercise(day,next)[3]}}
   })){ui.i=next;render(true)}
 }
-// again: the in-memory note that this set was ticked just before its reps field was emptied for a correction.
-function changeSet(i,j,field,v,again=null) {
+// again: this set was ticked just before its reps field was emptied for a correction (the in-memory note in app.js).
+function changeSet(i,j,field,v,again=false) {
   return writeSession(s=>{
     pinRir(s,i);
     const r=s.sets[slot(i,j)]??={weight:'',reps:'',done:false};
     r[field]=v;
     if(again)r.done=true;
     if(!done(r))r.done=false;
-    if(again?.finished)s.finished=true;
     if(!doneOf(s))s.finished=false;
   });
 }

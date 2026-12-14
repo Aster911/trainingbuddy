@@ -5,7 +5,7 @@ const db=createStore({
   setItem:(k,v)=>(window.ASTER_PREVIEW||window.localStorage).setItem(k,v)
 });
 let state=db.data,ui={page:'home'},trail=[],offline=demo?'临时试用':'检查离线状态',lastDate=today(),toastHandle;
-// A ticked set whose reps field is momentarily empty while the number is being corrected: {mark, finished}.
+// A ticked set whose reps field is momentarily empty while the number is being corrected: {mark}.
 let retick=null;
 const pages={home,work,check:checkPage,picker,cal:calendarPage,stats:statsPage,me,posture:posturePage,
   cycle:cyclePage,food:foodPage,swim:swimPage,backup:backupPage,preview:previewPage,library:resources,
@@ -190,10 +190,10 @@ function inputField(el) {
     // Correcting a ticked set's reps passes through an empty field. The empty value is stored truthfully as a draft;
     // the tick comes back by itself when a number is typed into the same field again.
     const id=keyOf(ui.date,ui.day),mark=id+' '+slot(ui.i,j),cell=()=>state.sessions[id]?.sets[slot(ui.i,j)];
-    const was=done(cell()),finished=!!state.sessions[id]?.finished;
-    const again=f==='reps'&&present(v)&&retick?.mark===mark?retick:null;
+    const was=done(cell());
+    const again=f==='reps'&&present(v)&&retick?.mark===mark;
     if(!changeSet(ui.i,j,f,v,again))return;
-    if(f==='reps'&&was&&!present(v))retick={mark,finished};
+    if(f==='reps'&&was&&!present(v))retick={mark};
     else if(again)retick=null;
     const ok=done(cell()),line=el.closest('.set');
     if(line&&line.classList.contains('completed')!==ok){
