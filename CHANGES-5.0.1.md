@@ -6,7 +6,8 @@
 
 ## 现在的状态（给接手的人或工具）
 
-- 仓库 `Aster911/trainingbuddy`：`main` 是线上 5.0.0 原样；`claude/aster-5.0.1` 是 5.0.1 的全部改动。还没有合并，也没有发布到 Vercel（Vercel 项目没有连接这个仓库，发布要另外做）。
+- **已发布**：2026-12-14 发布到 `aster-training-flax.vercel.app`（Vercel 项目 `aster-training`，正式版本 `dpl_8FSt2aPXxYbmcPniHRHbJ58uEoaj`）。线上 15 个文件的 SHA-1 与提交 `59b2f33` 的文件逐个核对一致。上一个正式版本（5.0.0）是 `dpl_6mxzi7mBpXy5cmv1udZtZEx6Qaof`，需要时可以在 Vercel 里回滚到它。
+- 仓库 `Aster911/trainingbuddy`：`main` 等于线上的 5.0.1（与 `claude/aster-5.0.1` 相同）；5.0.0 原样在提交 `82f64fd`。Vercel 项目没有连接这个仓库，推送不会触发发布。
 - 5.0.1 的代码和测试都已完成，下面「测试」一节的数字是最后一次提交上的结果。
 - 接着做的话：先 `node --test tests/*.test.js` 确认 101 项全过，再动代码；改完任何脚本或样式，记得按「发布时注意」同时改两处版本号。
 - 运行时代码没有构建步骤、没有模块：`index.html` 按顺序加载 `plan.js`、`guides.js`、`model.js`、`ui.js`、`training.js`、`stats.js`、`pages.js`、`app.js`，所有顶层函数和常量都是全局的，起局部变量名时注意别和它们重名。
@@ -17,6 +18,9 @@
 - 以后只要改了任何脚本或样式，`sw.js` 里的 `version` 和 `index.html` 里 9 处 `?v=` 必须一起改成同一个新版本号，
   否则已安装的手机不会更新。
 - `tests/` 和本文件不需要发布，也不在离线缓存清单里。
+- 5.0.1 是这样发的（Vercel 项目没连 Git）：用 Vercel 的 `create_deployment` 上传 16 个文件，路径就是文件名本身
+  （部署文件列表里显示的 `src/` 只是前缀，不要写进路径）。先建不指定环境的预览版，用 `list_deployment_files`
+  核对每个文件的编号（就是文件内容的 SHA-1），再用 `deploymentId` 加 `target: production` 转成正式版。
 - 手机上更新：联网打开一次，在「我的」里看到「有更新，关闭全部页面后重开」时，把应用彻底关掉再打开。
 - 升级前先在手机上导出一份备份。
 
